@@ -26,7 +26,7 @@ html,body{background:#090D15}
 #view .mm3{background:radial-gradient(90% 40% at 100% 0%,rgba(52,192,143,.10),transparent 60%),radial-gradient(80% 40% at 0% 10%,rgba(90,162,238,.10),transparent 60%),#090D15;padding:52px 14px 16px;max-width:720px;margin:0 auto}
 #view .mm3 .m3z{font-size:26px;font-weight:750;letter-spacing:-.02em;text-transform:none;color:var(--fg);margin:4px 2px 14px}
 #view .mm3 .m3z small{display:block;font-size:13px;font-weight:500;letter-spacing:0;color:var(--mu);margin-top:2px}
-#view .mm3 .m3c{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015)),var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#view .mm3 .m3c{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015)),var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:0 4px 14px rgba(0,0,0,.22)}
 #view .mm3 .m3h{font-size:14px;font-weight:650;color:var(--fg);margin-bottom:10px;align-items:center}
 #view .mm3 .m3h>span:last-child{font-weight:500;color:var(--mu);font-size:12.5px}
 #view .mm3 .m3kv{font-size:13px;padding:7px 0}
@@ -46,4 +46,13 @@ html,body{background:#090D15}
 #view{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
 .calrow{display:grid;grid-template-columns:46px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.calrow:first-of-type{border-top:0}
 .calday{text-align:center;border-radius:12px;background:rgba(230,234,242,.06);padding:5px 0;font-size:11px;color:var(--mu)}.calday b{display:block;font-size:17px;color:var(--fg)}
-@media (prefers-reduced-motion:no-preference){#view .mm3 .m3c{animation:rise .35s ease both}@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}}
+/* ===== fit-to-screen fixes: no iOS auto-zoom on inputs (needs >=16px), nothing wider than the screen ===== */
+input,select,textarea,.inp{font-size:16px!important;max-width:100%}
+#view .mm3,#view .mm3 *{box-sizing:border-box}
+#view .mm3 .m3c{overflow:hidden}
+#view .mm3 .m3kv>span{min-width:0;overflow-wrap:anywhere}
+#view .mm3 .m3kv>b{flex:none}
+#view .mm3 svg{display:block;max-width:100%;height:auto}
+.inrow{display:flex;gap:8px;align-items:center;min-width:0}.inrow>.inp{flex:1;min-width:0}.inrow>.mini,.inrow>button{flex:none}
+.seg.full{display:flex;width:100%}.seg.full button{flex:1;padding:7px 4px}
+html{touch-action:manipulation}

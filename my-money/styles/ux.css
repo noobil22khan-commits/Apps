@@ -4,9 +4,20 @@
 body { overscroll-behavior-y: contain; }
 :focus-visible { outline: 2px solid var(--g); outline-offset: 2px; border-radius: 10px; }
 
-/* press feedback on every control */
-button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring), filter .16s, background .2s, color .2s; touch-action: manipulation; }
-.pressed { transform: scale(.95); filter: brightness(1.15); }
+/* press feedback on every control: transform + opacity only (GPU, no repaint) */
+button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring), opacity .16s, background-color .2s, color .2s; touch-action: manipulation; }
+.pressed { transform: scale(.96); opacity: .85; }
+
+/* refresh button: fixed size, icon spins while loading (no text swap, so nothing jumps) */
+#upd { display: inline-flex; align-items: center; gap: 5px; }
+#upd .ic { display: inline-block; }
+#upd.busy .ic { animation: sp .8s linear infinite; }
+#upd.busy { opacity: .75; }
+
+/* values that change after a save glide to the new size instead of jumping */
+.srcbar i, .wsbar i, .pillbar span, #view .mm3 [style*="width:"] > i { transition: width .45s var(--ease); }
+.pillbar span { transition: width .45s var(--ease); }
+.addhint, .m3kv b { transition: color .2s; }
 .big.danger { background: linear-gradient(135deg, #F0605E, #C8423F); box-shadow: 0 8px 20px rgba(240, 96, 94, .3); }
 
 /* tab bar with sliding pill */
@@ -25,7 +36,8 @@ button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring),
 
 /* bottom sheet */
 .sheet-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0); display: flex; align-items: flex-end; justify-content: center; transition: background .22s; }
-.sheet-wrap.open { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.sheet-wrap.open { background: rgba(0, 0, 0, .55); }   /* no full-screen blur: it dropped frames on Android */
+.sheet { will-change: transform; }
 .sheet { width: 100%; max-width: 560px; box-sizing: border-box; background: #141B2B; border: 1px solid var(--line); border-bottom: 0; border-radius: 26px 26px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateY(100%); transition: transform .3s var(--spring); max-height: 85vh; overflow: auto; }
 .sheet-wrap.open .sheet { transform: none; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(230, 234, 242, .25); margin: 0 auto 12px; }
@@ -51,19 +63,16 @@ button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring),
 #load .ltxt { font-size: 13px; color: var(--mu); }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
-/* staggered card entrance */
+/* Tab entrance: the whole screen slides in as ONE layer.
+ * Before, every card animated separately AND a view transition ran on top (two animations, dozens of
+ * layers, a blank frame between them) — that was the flash when switching tabs. Same-tab updates are
+ * morphed in place and never animate. */
 @media (prefers-reduced-motion: no-preference) {
-  #view .mm3 .m3c { animation: rise .42s var(--spring) both; }
-  #view .mm3 .m3row:nth-of-type(2) .m3c { animation-delay: .04s; }
-  #view .mm3 .m3row:nth-of-type(3) .m3c { animation-delay: .08s; }
-  #view .mm3 .m3row:nth-of-type(n+4) .m3c { animation-delay: .12s; }
-  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
-  ::view-transition-old(root) { animation: vt-out .18s var(--ease) both; }
-  ::view-transition-new(root) { animation: vt-in .26s var(--ease) both; }
-  [data-dir="back"]::view-transition-new(root) { animation-name: vt-in-back; }
-  @keyframes vt-out { to { opacity: 0; } }
-  @keyframes vt-in { from { opacity: 0; transform: translateX(18px); } }
-  @keyframes vt-in-back { from { opacity: 0; transform: translateX(-18px); } }
+  #view .mm3 .m3c { animation: none !important; }
+  #view .mm3.enter { animation: tab-in .24s var(--ease) both; }
+  [data-dir="back"] #view .mm3.enter { animation-name: tab-in-back; }
+  @keyframes tab-in { from { opacity: .001; transform: translate3d(14px, 0, 0); } to { opacity: 1; transform: none; } }
+  @keyframes tab-in-back { from { opacity: .001; transform: translate3d(-14px, 0, 0); } to { opacity: 1; transform: none; } }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
@@ -73,6 +82,56 @@ button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring),
 .sw { appearance: none; -webkit-appearance: none; width: 50px; height: 30px; border-radius: 15px; background: rgba(230, 234, 242, .18); position: relative; flex: none; transition: background .25s; margin: 0; }
 .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); transition: transform .3s var(--spring); }
 .sw:checked { background: var(--g); } .sw:checked::after { transform: translateX(20px); }
+
+/* Add tab */
+.addamt { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 6px 0 2px; }
+.addamt span { font-size: 34px; font-weight: 700; color: var(--mu); }
+.addamt input { width: 70%; min-width: 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 48px !important; font-weight: 800; letter-spacing: -.02em; text-align: center; outline: none; padding: 0; }
+.addhint { text-align: center; font-size: 13px; color: var(--mu); min-height: 18px; transition: color .2s; }
+.addhint.ok { color: var(--g); } .addhint.warn { color: var(--a); } .addhint.bad { color: var(--r); font-weight: 650; }
+.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 4px; }
+.quick button { border: 1px solid var(--line); background: rgba(230,234,242,.05); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; padding: 9px 0; border-radius: 12px; }
+.addlab { font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--mu); margin: 14px 2px 8px; }
+.catgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.catb { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid var(--line); background: rgba(230,234,242,.04); color: var(--fg); font: inherit; font-size: 11.5px; padding: 10px 2px; border-radius: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catb span { font-size: 22px; line-height: 1; }
+.catb.on { background: rgba(52,192,143,.16); border-color: var(--g); color: var(--g); font-weight: 650; }
+.hscroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.hscroll::-webkit-scrollbar { display: none; }
+.hscroll .ch { flex: none; margin: 0; white-space: nowrap; }
+.addchk { display: flex; align-items: center; gap: 12px; font-size: 14px; margin: 4px 0 12px; }
+.addchk small { display: block; font-size: 12px; color: var(--mu); }
+.big:disabled { opacity: .45; box-shadow: none; }
+.xbtn { border: 0; background: rgba(240,96,94,.14); color: var(--r); width: 26px; height: 26px; border-radius: 50%; font-size: 12px; margin-left: 6px; }
+
+/* Where it came from */
+.srcrow { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.srcrow:first-of-type { border-top: 0; }
+.srcchip { width: 34px; height: 22px; border-radius: 6px; }
+.srcmid { min-width: 0; } .srcname { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srcbar { height: 6px; border-radius: 3px; background: rgba(230,234,242,.07); margin-top: 5px; overflow: hidden; }
+.srcbar i { display: block; height: 100%; border-radius: 3px; transition: width .4s var(--ease); }
+.srcamt { font-size: 14px; text-align: right; white-space: nowrap; } .srcamt.zero { color: rgba(230,234,242,.35); font-weight: 500; }
+.srcrow.tot { margin-top: 2px; }
+
+/* When you spend */
+.wsrow { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; }
+.wsic { font-size: 20px; text-align: center; } .wsname { font-size: 13.5px; }
+.wsbar { height: 10px; border-radius: 6px; background: rgba(230,234,242,.07); margin-top: 5px; overflow: hidden; }
+.wsbar i { display: block; height: 100%; border-radius: 6px; }
+.wsamt { text-align: right; } .wsamt b { display: block; font-size: 14px; } .wsamt .m3l { font-size: 11px; }
+
+/* Advisor chat */
+.bub { margin: 8px 0; padding: 10px 12px; border-radius: 16px; font-size: 14px; line-height: 1.5; max-width: 92%; overflow-wrap: anywhere; }
+.bub.me { margin-left: auto; background: rgba(90,162,238,.18); border-bottom-right-radius: 6px; }
+.bub.ai { background: rgba(230,234,242,.05); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+.bub.err { border-color: rgba(226,162,59,.45); color: #F3D19A; }
+.bub .src { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bub .src a { font-size: 11.5px; color: var(--b); background: rgba(90,162,238,.1); padding: 3px 8px; border-radius: 10px; text-decoration: none; }
+.bub.typing { display: inline-flex; gap: 4px; padding: 12px 14px; }
+.bub.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--mu); animation: blink 1.2s infinite; }
+.bub.typing i:nth-child(2) { animation-delay: .2s; } .bub.typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 
 /* offline hint */
 .offline #upd { color: var(--a); border-color: rgba(226, 162, 59, .5); }

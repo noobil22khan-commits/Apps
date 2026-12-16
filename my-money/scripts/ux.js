@@ -112,22 +112,30 @@
   }
   function money(v) { return +String(v || '').replace(/[^0-9.]/g, ''); }
 
-  /* ---------- Press feedback + haptic on every control (event delegation) ---------- */
+  /* ---------- Press feedback + haptic on every control (event delegation) ----------
+   * The pressed look starts on touch; the haptic fires on the actual tap (click), so starting a scroll
+   * on top of a button no longer buzzes. */
   var PRESSABLE = 'button,.ch,.tgl,.mini,[data-act],[role=button],summary';
+  var pressed = null;
+  function unpress() { if (pressed) { pressed.classList.remove('pressed'); pressed = null; } }
   doc.addEventListener('pointerdown', function (e) {
     var t = e.target.closest && e.target.closest(PRESSABLE);
     if (!t || t.disabled) return;
-    t.classList.add('pressed');
-    Haptics.play(/danger|del|stop/i.test(t.className + ' ' + (t.getAttribute('data-act') || '') + Object.keys(t.dataset).join(' ')) ? 'medium' : 'tick');
+    unpress(); pressed = t; t.classList.add('pressed');
   }, { passive: true });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-    doc.addEventListener(ev, function (e) { var t = e.target.closest && e.target.closest('.pressed'); if (t) t.classList.remove('pressed'); }, { passive: true });
-  });
-  // a tick for each step on sliders, toggles and selects
+  ['pointerup', 'pointercancel', 'scroll'].forEach(function (ev) { (ev === 'scroll' ? window : doc).addEventListener(ev, unpress, { passive: true }); });
+  doc.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest(PRESSABLE);
+    if (!t || t.disabled || t.closest('#bar')) return;             // tab bar plays its own haptic
+    Haptics.play(/danger|del|stop|cdel|cstop/i.test(t.className + ' ' + (t.getAttribute('data-act') || '') + ' ' + Object.keys(t.dataset).join(' ')) ? 'medium' : 'tick');
+  }, true);
+  // a tick for each step on sliders, toggles and selects.
+  // The hidden iOS haptic switch (#mm-haptic) also fires "change" — ignoring it stops an endless
+  // haptic → change → haptic loop that kept the page busy on iPhone.
   doc.addEventListener('input', function (e) { if (e.target.type === 'range') Haptics.play('tick'); }, { passive: true });
-  doc.addEventListener('change', function (e) { if (/checkbox|radio|select/.test(e.target.type)) Haptics.play('light'); }, { passive: true });
+  doc.addEventListener('change', function (e) { if (e.target.id !== 'mm-haptic' && /checkbox|radio|select/.test(e.target.type)) Haptics.play('light'); }, { passive: true });
 
-  /* ---------- Animated numbers + view transitions around draw() ---------- */
+  /* ---------- Animated numbers around draw() ---------- */
   var lastTab = window.APP && APP.tab, TAB_ORDER = ['today', 'add', 'plan', 'habits', 'advisor'];
   function countUp(el) {
     var txt = el.textContent, m = txt.match(/^(\D*)([\d,]+)(.*)$/);
@@ -140,33 +148,29 @@
       if (p < 1) requestAnimationFrame(step); else el.textContent = txt;
     })(t0);
   }
+  /* Tab changes slide the whole screen in as one layer (cheap, no per-card animation).
+   * Same-tab redraws are morphed in place by app.js, so they don't animate at all. */
   var baseDraw = window.draw;
-  window.draw = function (keep) {
+  window.draw = function (keep, bg) {
     var tabChanged = APP.tab !== lastTab;
-    var dir = TAB_ORDER.indexOf(APP.tab) >= TAB_ORDER.indexOf(lastTab) ? 'fwd' : 'back';
+    root.dataset.dir = TAB_ORDER.indexOf(APP.tab) >= TAB_ORDER.indexOf(lastTab) ? 'fwd' : 'back';
     lastTab = APP.tab;
-    function run() {
-      baseDraw(keep);
-      if (!keep) doc.querySelectorAll('#view .hero').forEach(countUp);
-      if (APP.tab === 'plan') addFeelCard();
-      updateTabIndicator();
-    }
-    if (tabChanged && !keep && doc.startViewTransition && !reduceMotion) {
-      root.dataset.dir = dir; doc.startViewTransition(run);
-    } else run();
+    baseDraw(keep, bg);
+    if (tabChanged && !keep) doc.querySelectorAll('#view .hero').forEach(countUp);
+    updateTabIndicator();
   };
 
-  /* ---------- "Feel" settings card at the end of Plan ---------- */
-  function addFeelCard() {
-    var host = doc.querySelector('#view .mm3'); if (!host) return;
-    var c = doc.createElement('div'); c.className = 'm3c feel';
-    c.innerHTML = '<div class="m3h"><span>\u2728 Feel</span><span>this device only</span></div>' +
+  /* ---------- "Feel" settings card at the end of Plan (rendered by tPlan, so redraws keep it still) ---------- */
+  function feelCard() {
+    return '<div class="m3c feel"><div class="m3h"><span>\u2728 Feel</span><span>this device only</span></div>' +
       '<label class="row"><span>Haptic feedback<small>Taps, saves, warnings and swipes</small></span>' +
-      '<input type="checkbox" switch class="sw"' + (Haptics.enabled ? ' checked' : '') + '></label>' +
-      '<div class="m3l">Tip: swipe left/right to change tabs, pull down to refresh.</div>';
-    c.querySelector('input').addEventListener('change', function (e) { Haptics.set(e.target.checked); showToast(e.target.checked ? '\u2713 Haptics on' : 'Haptics off', 1200); });
-    host.appendChild(c);
+      '<input id="feelHaptics" type="checkbox" switch class="sw"' + (Haptics.enabled ? ' checked' : '') + '></label>' +
+      '<div class="m3l">Tip: swipe left/right to change tabs, pull down to refresh.</div></div>';
   }
+  doc.addEventListener('change', function (e) {
+    if (e.target.id !== 'feelHaptics') return;
+    Haptics.set(e.target.checked); showToast(e.target.checked ? '\u2713 Haptics on' : 'Haptics off', 1200);
+  });
 
   /* ---------- Tab bar: sliding indicator, haptics, keyboard ---------- */
   var bar = doc.getElementById('bar'), indicator = doc.createElement('i');
@@ -219,6 +223,11 @@
   window.addEventListener('online', function () { net(); showToast('\u2713 Back online', 1400); refresh(true); });
   window.addEventListener('offline', net);
 
-  window.UX = { haptic: Haptics.play, haptics: Haptics, sheet: sheet, undoable: undoable, money: money, goTab: goTab };
+  /* Coming back to the app after a while pulls fresh numbers quietly (morphed in, no flash). */
+  doc.addEventListener('visibilitychange', function () {
+    if (doc.visibilityState === 'visible' && window.APP && APP.raw && Date.now() - (APP.lastFetch || 0) > 60000) refresh(true);
+  });
+
+  window.UX = { haptic: Haptics.play, haptics: Haptics, sheet: sheet, undoable: undoable, money: money, goTab: goTab, feelCard: feelCard };
   updateTabIndicator();
 })();

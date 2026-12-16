@@ -1,9 +1,9 @@
 // My Money service worker: network first, cache fallback so the app opens offline.
-const CACHE = 'mymoney-v11';
+const CACHE = 'mymoney-v13';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'styles/app.css', 'styles/ux.css',
-  'scripts/bridge.js', 'scripts/core.js', 'scripts/app.js', 'scripts/ux.js',
+  'scripts/bridge.js', 'scripts/core.js', 'scripts/morph.js', 'scripts/app.js', 'scripts/ux.js',
   'icon-180.png', 'icon-192.png', 'icon-512.png'
 ];
 
