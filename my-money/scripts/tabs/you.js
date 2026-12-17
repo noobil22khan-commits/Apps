@@ -1,11 +1,61 @@
 /* My Money · You tab: Setup (salary, auto-debits, emergency, feel) · Worth (cash, cards, lent, owed, net worth) */
-function tYou(M){var v=subOf('you','setup'),h='<div class="m3z">You<small>Setup and what you own</small></div>'+subSeg('you',[['setup','Setup'],['worth','Worth']],v);
+function tYou(M){var v=subOf('you','setup'),h='<div class="m3z">You<small>Setup, settings and what you own</small></div>'+subSeg('you',[['setup','Setup'],['settings','Settings'],['worth','Worth']],v);
   if(v==='setup')h+=tEmergency(M)+tSalary(M)+tCommitments(M)+tSubsYear(M)+(window.UX&&UX.feelCard?UX.feelCard():'');
+  else if(v==='settings')h+=tSettings(M);
   else h+=tBigPicture(M)+tNetWorth(M)+tWallet(M)+tCards(M)+tLent(M)+tOwed(M);
   return h;}
 
+/* ---------- Settings: every number that used to live in the script. Saved to your data, no redeploy. ----------
+ * top:true = stored at the top level of your data (the Save tab sliders use the same values). */
+var CFG_GROUPS=[
+  ['\ud83d\udcb5 Income & safety net',[
+    {k:'salary',label:'Default salary',type:'money',min:0,max:1e8,hint:'Used for any month without its own entry in Setup \u2192 Salary by month.'},
+    {k:'emergencyFund',label:'Emergency fund now',type:'money',min:0,max:1e9,hint:'What you already hold outside the pot.'},
+    {k:'mustHaves',label:'Must-haves per month',type:'money',min:0,max:1e8,hint:'Rent, food, bills \u2014 sets the emergency-fund target (6\u00d7).'}]],
+  ['\ud83c\udfaf Saving & daily money',[
+    {k:'saveMonthly',top:true,label:'Save each month',type:'money',min:0,max:1e7,hint:'Goes into the one pot; plans are paid from it first.'},
+    {k:'spendFloor',top:true,label:'Never leave me less than (per day)',type:'money',min:0,max:1e5,hint:'Savings shrink before your day drops below this.'},
+    {k:'saveMin',label:'Always save at least (per day)',type:'money',min:0,max:1e4},
+    {k:'potStart',label:'Already in the pot (before the app)',type:'money',min:0,max:1e9,hint:'Added to the pot balance. Nothing is logged in the sheet.'},
+    {k:'emergencyCut',label:'Emergency mode cuts the budget by (%)',type:'pct',min:0,max:60},
+    {k:'weeklyLimits',label:'Weekly limits',type:'list',ph:'Fuel:2000, Food:1000',hint:'Name:amount, comma separated. Monthly caps default to these \u00d7 weeks.'},
+    {k:'bulkCategories',label:'Envelope categories',type:'text',ph:'Fuel',hint:'Bulk buys paid from a monthly envelope, not the daily limit.'}]],
+  ['\ud83c\udfe6 Banks & cards',[
+    {k:'debitAccounts',label:'Bank accounts',type:'text',ph:'HDFC, Indian Bank'},
+    {k:'creditCards',label:'Credit cards',type:'text',ph:'Axis, SBI'},
+    {k:'upiApps',label:'UPI apps per bank',type:'text',ph:'Indian Bank:GPay'},
+    {k:'cycleDay',label:'Card statement day',type:'day',min:1,max:31},
+    {k:'dueDay',label:'Card bill due day',type:'day',min:1,max:31},
+    {k:'bankBuffer',top:true,label:'Always keep in the bank',type:'money',min:0,max:1e8},
+    {k:'potCategory',label:'Sheet category for pot sends',type:'text',ph:'Daily Save'}]],
+  ['\ud83d\udcc8 SIP & loans',[
+    {k:'sipStart',label:'SIP started',type:'month'},
+    {k:'sipStartValue',label:'SIP invested before the sheet',type:'money',min:0,max:1e9},
+    {k:'emiMonthsLeft',label:'Loan months left (if no end month)',type:'num',min:0,max:600}]],
+  ['\u2709\ufe0f Other',[
+    {k:'sinkingFunds',label:'Yearly funds',type:'text',ph:'none \u00b7 or Bike insurance:7200:Mar; Phone:8400:Dec',hint:'\u201cnone\u201d switches them off.'},
+    {k:'alertEmail',label:'Email for alerts',type:'text',ph:'blank = your Google account'}]]];
+var CFG_BY={};CFG_GROUPS.forEach(function(g){g[1].forEach(function(f){CFG_BY[f.k]=f;});});
+function cfgDefaults(){try{return JSON.parse(APP.raw.settings.defaultsJSON||'{}');}catch(e){return {};}}
+function cfgCurrent(k){var app=APP.raw.app,s=APP.raw.settings,f=CFG_BY[k];
+  if(f&&f.top)return filled(app[k])?String(app[k]):String(s[k]==null?'':s[k]);
+  if(filled((app.cfg||{})[k]))return String(app.cfg[k]);
+  if(k==='salary')return String(s.baseSalary||'');if(k==='weeklyLimits')return String(s.weeklyBase||s.weeklyLimits||'');
+  return String(s[k]==null?'':s[k]);}
+function tSettings(M){var def=cfgDefaults(),hasDef=!!APP.raw.settings.defaultsJSON,app=APP.raw.app,nChanged=0;
+  var body=CFG_GROUPS.map(function(g,gi){var rows=g[1].map(function(f){var cur=cfgCurrent(f.k),d=def[f.k]==null?'':String(def[f.k]),ch=hasDef&&cur!==d&&!(cur===''&&d==='');if(ch)nChanged++;
+      var typ=f.type==='month'?'month':'text',im=/money|num|pct|day/.test(f.type)?' inputmode="numeric"':'';
+      return '<label class="cfg"><span class="cfgl">'+f.label+(ch?' <i class="cfgdot" title="Changed from default"></i>':'')+'</span>'+
+        '<input class="inp" type="'+typ+'"'+im+' data-cfg="'+f.k+'" value="'+zaEsc(cur)+'"'+(f.ph?' placeholder="'+zaEsc(f.ph)+'"':'')+' autocomplete="off"/>'+
+        ((f.hint||ch)?'<small class="m3l">'+(f.hint?f.hint:'')+(ch?(f.hint?' \u00b7 ':'')+'default '+zaEsc(d||'blank'):'')+'</small>':'')+'</label>';}).join('');
+    return '<details class="cfgg"'+(gi<2?' open':'')+'><summary>'+g[0]+'</summary>'+rows+'</details>';}).join('');
+  return card(hd('\u2699\ufe0f Settings',nChanged?'<span class="m3l">'+nChanged+' changed</span>':'')+
+    '<div class="m3l" style="margin-bottom:8px;line-height:1.5">Change any number here and tap Save \u2014 it applies straight away. No code edits, no redeploy. Blank a field to use the default.</div>'+
+    (hasDef?'':'<div class="m3l" style="color:#E2A23B;margin-bottom:8px">Paste the new MyMoney_Code.gs once so these are saved on the server too.</div>')+
+    body+'<button class="big" data-act="cfgsave">Save settings</button>'+(filled(JSON.stringify(app.cfg||{}).replace(/^\{\}$/,''))?'<button class="ghost" data-act="cfgreset">Reset all to defaults</button>':''),'margin-bottom:12px');}
+
 function tEmergency(M){var app=APP.raw.app;
-  return card('<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>\ud83d\udea8 Emergency mode</b><div class="m3l">Tightens limits 15\u201320% and halves savings for a tough month</div></div><button class="tgl'+(app.emergency?' on':'')+'" data-act="emerg">'+(app.emergency?'ON':'OFF')+'</button></div>',app.emergency?'border-color:rgba(226,162,59,.6);margin-bottom:12px':'margin-bottom:12px');}
+  return card('<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>\ud83d\udea8 Emergency mode</b><div class="m3l">Cuts the budget '+M.emergCut+'%, weekly limits 20%, and halves savings for a tough month. Change the % in Settings.</div></div><button class="tgl'+(app.emergency?' on':'')+'" data-act="emerg">'+(app.emergency?'ON':'OFF')+'</button></div>',app.emergency?'border-color:rgba(226,162,59,.6);margin-bottom:12px':'margin-bottom:12px');}
 
 /* ---------- salary history ---------- */
 function tSalary(M){var app=APP.raw.app,s=app.salaries||{},keys=Object.keys(s).sort().reverse().slice(0,6),cur=mk();
@@ -39,18 +89,18 @@ function tSubsYear(M){if(!M.subs.length)return '';
   return card(hd('\ud83d\udd01 Subscriptions per year','<b style="color:#E2A23B">'+inr(M.subTot*12)+'/yr</b>')+M.subs.map(function(s){return '<div class="m3kv"><span>'+zaEsc(s.name)+'</span><b>'+inr(s.amt)+'<span class="m3l"> /mo \u00b7 '+inr(s.amt*12)+'/yr</span></b></div>';}).join(''),'margin-bottom:12px');}
 
 /* ---------- safety net + cash estimate ---------- */
-function tBigPicture(M){var G=C.G,R=C.R,A=C.A,safety=(M.efund+M.potAll)/M.mustHaves;
+function tBigPicture(M){var G=C.G,R=C.R,A=C.A,potB=Math.max(0,M.potBal),safety=(M.efund+potB)/M.mustHaves;
   var mTx=M.tx.filter(function(t){return t.d>=M.mStart;}),out=mTx.filter(function(t){return !t.card&&!t.bonus;}).reduce(function(a,t){return a+t.amt;},0),bonus=mTx.filter(function(t){return t.bonus;}).reduce(function(a,t){return a+t.amt;},0);
   var missed=M.commitStatus.filter(function(s){return s.auto;}).reduce(function(a,s){return a+s.c.amt;},0),cardDue=M.accts.filter(function(a){return a.credit;}).reduce(function(a,x){return a+x.due;},0),cash=M.salary-out-missed+bonus;
   return '<div class="m3row" style="grid-template-columns:1fr 1fr">'+
-    card('<div style="text-align:center">'+hd('\ud83d\udee1 Safety net')+halfGauge(Math.min(1,safety/6),safety>=6?G:safety>=3?A:R,safety.toFixed(1)+' mo',150)+'<div class="m3l">'+kk(M.efund)+' + pot '+kk(M.potAll)+' \u00f7 '+kk(M.mustHaves)+'/mo \u00b7 aim 6</div></div>')+
+    card('<div style="text-align:center">'+hd('\ud83d\udee1 Safety net')+halfGauge(Math.min(1,safety/6),safety>=6?G:safety>=3?A:R,safety.toFixed(1)+' mo',150)+'<div class="m3l">'+kk(M.efund)+' + pot '+kk(potB)+' \u00f7 '+kk(M.mustHaves)+'/mo \u00b7 aim 6</div></div>')+
     card(hd('\ud83d\udcb5 Cash (estimate)')+'<div class="m3v" style="font-size:24px">'+inr(cash)+'</div><div class="m3kv"><span>Salary</span><b>'+inr(M.salary)+'</b></div><div class="m3kv"><span>Paid out</span><b>\u2212'+inr(out+missed).slice(1)+'</b></div><div class="m3kv"><span>Card bills due</span><b style="color:#E2A23B">'+inr(cardDue)+'</b></div><div class="m3l">After card bills: '+inr(cash-cardDue)+'</div>')+'</div>';}
 
 /* ---------- net worth with monthly trend ---------- */
 function netWorth(M){var x=APP.raw.app.extraAssets||{},sipAll=M.tx.filter(function(t){return t.sip;}).reduce(function(a,t){return a+t.amt;},0)+(+APP.raw.settings.sipStartValue||0);
   var loan=M.commits.filter(function(c){return c.isLoan;}).reduce(function(a,c){return a+c.amt*(c.end?monthsLeft(c):(+APP.raw.settings.emiMonthsLeft||0));},0);
   var lent=(APP.raw.app.lent||[]).filter(function(l){return !l.back;}).reduce(function(a,l){return a+l.amt;},0),cards=M.accts.filter(function(a){return a.credit;}).reduce(function(a,c){return a+c.due+c.running;},0);
-  var assets=[{n:'Emergency fund',v:M.efund,c:'#378ADD'},{n:'Money pot',v:M.potAll,c:'#34C08F'},{n:'SIPs invested',v:sipAll,c:'#1D9E75'},{n:M.bank.set?'Main bank (estimate)':'Bank balance',v:M.bank.set?Math.max(0,M.bank.now):(+x.bank||0),c:'#5AA2EE'},{n:'Cash',v:M.wallet.set?Math.max(0,M.wallet.bal):0,c:'#BA7517'},{n:'Lent out',v:lent,c:'#9C95F0'}].filter(function(a){return a.v>0;});
+  var assets=[{n:'Emergency fund',v:M.efund,c:'#378ADD'},{n:'Money pot',v:Math.max(0,M.potBal),c:'#34C08F'},{n:'SIPs invested',v:sipAll,c:'#1D9E75'},{n:M.bank.set?'Main bank (estimate)':'Bank balance',v:M.bank.set?Math.max(0,M.bank.now):(+x.bank||0),c:'#5AA2EE'},{n:'Cash',v:M.wallet.set?Math.max(0,M.wallet.bal):0,c:'#BA7517'},{n:'Lent out',v:lent,c:'#9C95F0'}].filter(function(a){return a.v>0;});
   var a=assets.reduce(function(s,p){return s+p.v;},0);return {assets:assets,loan:loan,cards:cards,total:a-loan-cards};}
 function areaChart(pts,col){if(pts.length<2)return '';var mn=Math.min.apply(null,pts.map(function(p){return p.v;})),mx=Math.max.apply(null,pts.map(function(p){return p.v;})),rg=(mx-mn)||1;
   var X=function(i){return 10+i*280/(pts.length-1);},Y=function(v){return 70-(v-mn)/rg*56;},line=pts.map(function(p,i){return X(i).toFixed(1)+','+Y(p.v).toFixed(1);}).join(' ');

@@ -200,7 +200,24 @@ button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring),
 .spare span { color: var(--mu, rgba(230,234,242,.6)); font-size: 13px; } .spare b { font-size: 22px; color: var(--g, #34C08F); }
 .spare.bad { background: rgba(240, 96, 94, .12); } .spare.bad b { color: #F0605E; }
 .spare.plans { background: rgba(90, 162, 238, .12); } .spare.plans b { color: #5AA2EE; font-size: 17px; }
+.potuse { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(52, 192, 143, .10); border: 1px solid rgba(52, 192, 143, .25); }
 .alloc { padding: 10px 0; border-top: 1px solid var(--line, rgba(230,234,242,.09)); }
 .allh { display: flex; gap: 10px; align-items: flex-start; } .allh .ai { font-size: 20px; line-height: 1.2; } .allh b { color: var(--fg, #E6EAF2); }
 .aamt { white-space: nowrap; font-size: 15px; } .ahow { margin-top: 6px; line-height: 1.5; }
 .bdet summary { cursor: pointer; list-style: none; } .bdet summary::before { content: '\25B8  '; } .bdet[open] summary::before { content: '\25BE  '; }
+
+/* v17 · one pot: a single bar, the plans' share shaded */
+.potsplit { height: 8px; border-radius: 6px; background: rgba(52, 192, 143, .35); overflow: hidden; margin: 2px 0 8px; }
+.potsplit i { display: block; height: 100%; background: #E2A23B; border-radius: 6px 0 0 6px; transition: width .45s var(--ease); }
+
+/* v17 · Settings: everything editable in the app */
+.cfgg { border-top: 1px solid var(--line); padding: 4px 0; }
+.cfgg > summary { cursor: pointer; font-weight: 650; padding: 10px 0; list-style: none; display: flex; justify-content: space-between; }
+.cfgg > summary::after { content: '›'; color: var(--mu); transition: transform .2s var(--ease); }
+.cfgg[open] > summary::after { transform: rotate(90deg); }
+.cfgg > summary::-webkit-details-marker { display: none; }
+label.cfg { display: block; margin: 0 0 12px; }
+label.cfg .cfgl { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg); margin-bottom: 5px; }
+label.cfg .inp { width: 100%; }
+label.cfg small { display: block; margin-top: 4px; line-height: 1.4; }
+.cfgdot { width: 7px; height: 7px; border-radius: 50%; background: #5AA2EE; display: inline-block; }
