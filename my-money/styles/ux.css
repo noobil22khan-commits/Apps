@@ -135,3 +135,72 @@ button, .ch, .tgl, .mini, [data-act] { transition: transform .16s var(--spring),
 
 /* offline hint */
 .offline #upd { color: var(--a); border-color: rgba(226, 162, 59, .5); }
+
+/* ===== v14: six tabs, savings pool, review cards ===== */
+#bar button { font-size: 10.5px; } #bar button span { font-size: 18px; }
+.subseg { margin: -4px 0 14px; }
+
+/* Today hero: ring + the one number + how it was worked out */
+.hero2 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
+.hero2r { min-width: 0; }
+.hero2n { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
+.hero2r .m3kv { padding: 4px 0; font-size: 12.5px; }
+.m3kv.tot { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 6px !important; font-weight: 650; }
+.tipline { margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(230, 234, 242, .05); line-height: 1.45; }
+.tipline b { color: var(--fg); }
+
+/* "what was extra" + the fix */
+.fixbox { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(52, 192, 143, .10); color: #BDEBD9; font-size: 13px; line-height: 1.5; }
+.fixbox b { display: block; color: var(--fg); margin-bottom: 2px; }
+.fixbox.warn { background: rgba(226, 162, 59, .10); color: #F3D19A; }
+.bl { line-height: 1.5; margin-top: 3px; font-size: 13px; }
+.palert + .palert { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+
+/* Save today: jar + one amount + split */
+.send { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
+.sendr { min-width: 0; } .sendr .m3kv { padding: 4px 0; }
+.pbar { height: 8px; border-radius: 5px; background: rgba(230, 234, 242, .08); margin: 6px 0; overflow: hidden; }
+.pbar i { display: block; height: 100%; border-radius: 5px; transition: width .45s var(--ease); }
+
+/* Savings sliders */
+.sl { margin: 6px 0 14px; } .sll { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--mu); margin-bottom: 6px; }
+.sll b { font-size: 20px; color: var(--g); }
+.sl input[type=range] { width: 100%; accent-color: var(--g); }
+.svo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; padding: 10px; border-radius: 14px; background: rgba(230, 234, 242, .05); }
+.svo > div b { display: block; font-size: 16px; } .svo p { grid-column: 1 / -1; margin: 4px 0 0; text-align: left; }
+
+/* Plans */
+.plan { padding: 12px 0; border-top: 1px solid var(--line); }
+.planh { display: flex; justify-content: space-between; gap: 10px; font-size: 14.5px; }
+.pstat { font-size: 12.5px; margin-top: 4px; line-height: 1.45; }
+.seg.pri { display: flex; width: 100%; margin-top: 10px; } .seg.pri button { flex: 1; padding: 6px 2px; }
+.pacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.pacts .ch, .pacts .mini { margin: 0; } .pacts .xbtn { margin-left: auto; }
+
+/* How saving works */
+.how { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
+.how i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: rgba(52, 192, 143, .18); color: var(--g); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.how b { color: var(--fg); }
+.savebox { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(52, 192, 143, .08); }
+
+/* Streaks */
+.stats3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; text-align: center; }
+.stats3 > div { background: rgba(230, 234, 242, .05); border-radius: 10px; padding: 8px; } .stats3 b { font-size: 17px; }
+.calgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; }
+.calcell { aspect-ratio: 1; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; }
+.calcell span { font-size: 9px; line-height: 1; }
+
+/* Add: live preview of tomorrow */
+.prev { margin: 10px 0 2px; padding: 10px 12px; border-radius: 14px; background: rgba(52, 192, 143, .08); font-size: 13px; }
+.prev.warn { background: rgba(226, 162, 59, .10); } .prev.bad { background: rgba(240, 96, 94, .10); }
+.prev .m3kv { padding: 2px 0; border: 0; } .prev s { text-decoration: line-through; }
+
+/* v15 · bank balance + spare money */
+.spare { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 0 6px; padding: 12px 14px; border-radius: 14px; background: rgba(52, 192, 143, .12); }
+.spare span { color: var(--mu, rgba(230,234,242,.6)); font-size: 13px; } .spare b { font-size: 22px; color: var(--g, #34C08F); }
+.spare.bad { background: rgba(240, 96, 94, .12); } .spare.bad b { color: #F0605E; }
+.spare.plans { background: rgba(90, 162, 238, .12); } .spare.plans b { color: #5AA2EE; font-size: 17px; }
+.alloc { padding: 10px 0; border-top: 1px solid var(--line, rgba(230,234,242,.09)); }
+.allh { display: flex; gap: 10px; align-items: flex-start; } .allh .ai { font-size: 20px; line-height: 1.2; } .allh b { color: var(--fg, #E6EAF2); }
+.aamt { white-space: nowrap; font-size: 15px; } .ahow { margin-top: 6px; line-height: 1.5; }
+.bdet summary { cursor: pointer; list-style: none; } .bdet summary::before { content: '\25B8  '; } .bdet[open] summary::before { content: '\25BE  '; }

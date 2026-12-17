@@ -86,9 +86,13 @@ function mmModel(data, metaData, nowArg){
     t.cash=/^cash$/i.test(t.bank);
     t.sub=subs.some(function(s){return pl.indexOf(s.name.toLowerCase())>=0;})||/subscri/.test(lc);
     t.planned=/^planned$/.test(lc); t.bonus=/^(bonus|extra)$/.test(lc);
-    t.spend=!(t.atm||t.pot||t.goal||t.sip||t.billPay||t.commit||t.sub||t.planned||t.bonus||/^(transfer|self|salary|income|reimbursement|reimbursable|refund)$/.test(lc));
+    t.invest=/^(invest|investment|emergency fund)$/.test(lc);   /* spare money moved to EF / FD / SIP top-up: leaves the bank, isn't spending */
+    t.topup=/^(plan top-?up|top-?up)$/.test(lc);                 /* spare bank money put into a plan: counts for the plan, NOT a pot send, so the daily budget is untouched */
+    t.spend=!(t.atm||t.pot||t.goal||t.sip||t.billPay||t.commit||t.sub||t.planned||t.bonus||t.invest||t.topup||/^(transfer|self|salary|income|reimbursement|reimbursable|refund)$/.test(lc));
     t.cat=t.cat||'Uncategorised'; tx.push(t);});
   tx.sort(function(a,b){return a.d-b.d;});
+  /* money moved into the emergency fund from the app adds to the fund you set */
+  var efundAdded=tx.filter(function(t){return /^emergency fund$/i.test(t.cat);}).reduce(function(a,t){return a+t.amt;},0);efund+=efundAdded;
   var mStart=new Date(today.getFullYear(),today.getMonth(),1), dim=new Date(today.getFullYear(),today.getMonth()+1,0).getDate(), dayNo=today.getDate();
   function inDay(t,d){return t.d>=d&&t.d<new Date(+d+DAY);}
   /* ENVELOPES (e.g. Fuel): bulk spends you can't split. Their monthly amount is reserved off the top like an auto-debit,
@@ -113,12 +117,21 @@ function mmModel(data, metaData, nowArg){
   function bulkShareOn(d){var e=new Date(+d+DAY);return tx.filter(function(t){return t.bulk&&t.d>=d&&t.d<e;}).map(function(t){return {t:t,env:envMap[String(t.cat).toLowerCase()]||null};});}
   function potOn(d){return tx.filter(function(t){return t.pot&&inDay(t,d);}).reduce(function(a,t){return a+t.amt;},0);}
   function goalOn(d){return tx.filter(function(t){return t.goal&&inDay(t,d);}).reduce(function(a,t){return a+t.amt;},0);}
-  /* per-day limit history for this month: capped at base */
+  /* ---- SAVINGS: one daily pool. Target = "save ₹X a month" ÷ days. It never pushes a day's allowance below the
+     spending floor, but at least saveMin (₹10) is saved every single day. ---- */
+  var saveRaw=String(S('saveMonthly','')).trim(), saveMonthly=saveRaw===''?5200:Math.max(0,num(saveRaw)||0);
+  var lockedM=Math.round(saveMonthly*(emerg?0.5:1)), lockedDaily=Math.ceil(lockedM/dim/10)*10;
+  var spendFloor=Math.max(0,num(S('spendFloor','150'))), saveMin=Math.max(0,num(S('saveMin','10')));
+  /* how much of a day's share (lb) goes to savings when you'd like to save `want` */
+  function shareSave(lb,want,fl){lb=Math.max(0,lb||0);want=Math.max(saveMin,want==null?lockedDaily:want);fl=fl==null?spendFloor:fl;
+    var room=Math.max(0,lb-fl),cap=Math.max(Math.min(saveMin,lb),room),s=Math.min(want,cap);
+    if(s>=saveMin)s=Math.max(saveMin,Math.floor(s/10)*10);return Math.min(lb,s);}
+  /* per-day limit history for this month: capped at base. allow = what you could spend that day after saving */
   var hist=[],cumSpend=0,cumPot=0;
   for(var dn=1;dn<=dim;dn++){var d0=new Date(today.getFullYear(),today.getMonth(),dn);var left=dim-dn+1;
     var recalc=(dayBudget-cumSpend-cumPot)/left, lim=Math.max(0,Math.min(base,recalc));
     var past=d0<=today, sp=past?spendOn(d0):null, pt=past?potOn(d0):0;
-    hist.push({d:d0,lim:lim,recalc:recalc,sp:sp,pot:pt,surplusBefore:base*(dn-1)-cumSpend-cumPot});
+    hist.push({d:d0,lim:lim,recalc:recalc,sp:sp,pot:pt,surplusBefore:base*(dn-1)-cumSpend-cumPot,cs:cumSpend,cp:cumPot,allow:lim-shareSave(lim)});
     if(past){cumSpend+=sp;cumPot+=pt+goalOn(d0);}}
   var H=hist[dayNo-1], limitBase=H.lim;
   var plansIn=[];try{plansIn=JSON.parse(S('plansJSON','[]'))||[];}catch(e){}
@@ -128,41 +141,94 @@ function mmModel(data, metaData, nowArg){
   sinking.forEach(function(f){var cfg=fundCfg[f.name]||{};if(cfg.off)return;var yearly=+cfg.yearly||f.yearly;var mi=MON[String(f.due).slice(0,3).toLowerCase()];if(mi==null||!yearly)return;var y=today.getFullYear()+(mi<=today.getMonth()?1:0),nm=f.name+' '+y;
     if(plansIn.some(function(p){return p.name===nm;}))return;plansIn.push({name:nm,amt:yearly,date:y+'-'+('0'+(mi+1)).slice(-2)+'-01',priority:'Mandatory',fund:true,key:f.name,paused:!!cfg.paused});});
   var dLeftM=dim-dayNo+1, todayKey=today.getFullYear()+'-'+('0'+(today.getMonth()+1)).slice(-2)+'-'+('0'+today.getDate()).slice(-2);
-  /* minimum daily pot: 100, reduced only when the month is running well over plan */
-  var minPotSet=num(S('minPot','100'))||100, planByM=dayBudget*(dayNo-1)/dim, spentBefore=hist.slice(0,dayNo-1).reduce(function(a,h){return a+(h.sp||0);},0);
-  var overRatio=planByM>0?spentBefore/planByM:1, potFactor=overRatio<=1?1:Math.max(0.3,1-(overRatio-1)*2);
   /* SIP is just an auto-debit (like rent). Savings = one setting: "save ₹X a month", pushed to the pot daily, never cut for over-spending */
   var sipMonthly=commits.filter(function(c){return c.isSip;}).reduce(function(a,c){return a+c.amt;},0);
   var sipC=commits.filter(function(c){return c.isSip;})[0],sipStart=String(S('sipStart','2025-02')),sipMonths=0;
   if(sipC){var sp0=sipStart.split('-'),sy=+sp0[0],sm=+sp0[1]-1;sipMonths=(today.getFullYear()-sy)*12+(today.getMonth()-sm)+(dayNo>=sipC.day?1:0);sipMonths=Math.max(0,sipMonths);}
   var sipInvested=sipMonths*sipMonthly;
-  var saveRaw=String(S('saveMonthly','')).trim(), saveMonthly=saveRaw===''?5200:Math.max(0,num(saveRaw)||0);
+  /* ===== SAVINGS POOL (v14) =====
+   * One daily pool = "save ₹X a month" ÷ days, sized by shareSave() so it never pushes today's allowance below the
+   * spending floor, yet at least saveMin (₹10) is saved every day.
+   * Plans are paid FROM the pool, never on top of it:
+   *   1. Crucial  — first, nearest date first. If the pool can't cover them, the gap comes from spending, but only down to the floor.
+   *   2. Normal   — from what's left of the pool. Never cuts spending; when short they just finish later.
+   *   3. On hold  — never from the pool; filled only from money you didn't spend.
+   *   4. Pot      — whatever remains.
+   * Money left from earlier days (unspent + not yet sent) is swept the next day: to the plan furthest behind, then the pot. */
+  function priOf(p){var x=String(p||'').toLowerCase();return /crucial/.test(x)?'Crucial':/optional|delay|hold/.test(x)?'On hold':'Normal';}
+  var PRI_RANK={Crucial:0,Normal:1,'On hold':2};
   goalPct=salary?Math.round(saveMonthly/salary*100):0;
-  var lockedM=Math.round(saveMonthly*(emerg?0.5:1)), lockedDaily=Math.ceil(lockedM/dim/10)*10;
-  var minPot=lockedDaily;
-  /* planned spends: saved a little every day until their date */
+  var minPotSet=saveMin, potFactor=1, overRatio=1;   /* kept for older callers; the "cut" no longer exists */
   var plansCalc=plansIn.filter(function(p){return !p.bought;}).map(function(p){var nm=('plan: '+String(p.name||'')).toLowerCase();
-    var rows=tx.filter(function(t){return t.pot&&(t.payee+' '+t.note).toLowerCase().indexOf(nm)>=0;}),saved=rows.reduce(function(a,t){return a+t.amt;},0);
+    var rows=tx.filter(function(t){return (t.pot||t.topup)&&(t.payee+' '+t.note).toLowerCase().indexOf(nm)>=0;}),saved=rows.reduce(function(a,t){return a+t.amt;},0);
     var savedToday=rows.filter(function(t){return inDay(t,today);}).reduce(function(a,t){return a+t.amt;},0);
-    var pd=p.date?zaParseDate(p.date):null,days=pd?Math.max(1,Math.ceil((pd-today)/DAY)+1):dLeftM,left=Math.max(0,(+p.amt||0)-saved);
-    var pri=p.priority||'Mandatory',flex=/optional|delay/i.test(pri),postponed=flex&&p.postpone===todayKey;
-    var paused=!!p.paused,daily=left>0&&!paused?Math.ceil((left+savedToday)/days/10)*10:0;
-    return {fund:!!p.fund,key:p.key||'',paused:paused,name:p.name,amt:+p.amt||0,date:p.date||'',priority:pri,flex:flex,postponed:postponed,saved:saved,left:left,days:days,daily:daily,savedToday:savedToday,toSave:postponed||paused?0:Math.max(0,daily-savedToday)};});
-  var planDaily=plansCalc.reduce(function(a,p){return a+(p.postponed||p.paused?0:p.daily);},0);
-  var potRowsToday=tx.filter(function(t){return t.pot&&inDay(t,today)&&!/plan: /i.test(t.payee+' '+t.note);}).reduce(function(a,t){return a+t.amt;},0);
-  var planReserve=0,goalsCalc=[],dailyGoal=0,goalToday=0;
-  var limitToday=Math.max(0,limitBase-minPot-planDaily), spentToday=H.sp||0, potToday=H.pot;
+    var pd=p.date?zaParseDate(p.date):null,due=pd?sod(pd):null,days=due?Math.max(1,Math.round((due-today)/DAY)+1):dLeftM,left=Math.max(0,(+p.amt||0)-saved);
+    var pri=priOf(p.priority),paused=!!p.paused,startToday=left+savedToday,need=left>0&&!paused?Math.min(startToday,Math.ceil(startToday/days/10)*10):0;
+    return {fund:!!p.fund,key:p.key||'',paused:paused,name:p.name,amt:+p.amt||0,date:p.date||'',due:due,priority:pri,saved:saved,left:left,days:days,need:need,
+      fromPool:0,fromSpend:0,sweep:0,daily:0,savedToday:savedToday,toSave:0,short:0,finish:null,late:false,overdue:!!(due&&due<today&&left>0)};});
+  var poolToday=shareSave(limitBase), poolLeft=poolToday, roomBelow=Math.max(0,limitBase-poolToday-spendFloor);
+  var planOrder=plansCalc.filter(function(p){return p.need>0;}).sort(function(a,b){return PRI_RANK[a.priority]-PRI_RANK[b.priority]||((a.due||8e15)-(b.due||8e15));});
+  planOrder.forEach(function(p){if(p.priority==='On hold')return;var take=Math.min(p.need,poolLeft);p.fromPool=take;poolLeft-=take;
+    if(p.priority==='Crucial'&&take<p.need){var g=Math.floor(Math.min(p.need-take,roomBelow)/10)*10;p.fromSpend=g;roomBelow-=g;}});
+  var planExtra=plansCalc.reduce(function(a,p){return a+p.fromSpend;},0);
+  var limitToday=Math.max(0,limitBase-poolToday-planExtra), spentToday=H.sp||0, potToday=H.pot;
   var surplus=H.surplusBefore; /* unspent vs plan before today, after pushes */
   var yH=dayNo>1?hist[dayNo-2]:null;
-  if(!yH){var pd=new Date(+today-DAY),pdim=new Date(pd.getFullYear(),pd.getMonth()+1,0).getDate();yH={d:pd,lim:dayBudget/pdim,sp:spendOn(pd),pot:potOn(pd),prevMonth:true};}
+  if(!yH){var pd0=new Date(+today-DAY),pdim=new Date(pd0.getFullYear(),pd0.getMonth()+1,0).getDate(),plim=dayBudget/pdim;yH={d:pd0,lim:plim,sp:spendOn(pd0),pot:potOn(pd0),prevMonth:true,allow:plim-shareSave(plim)};}
   var yUnspent=yH?Math.max(0,yH.lim-yH.sp):0;
-  var extraPush=emerg?0:Math.round((dayNo===1?yUnspent:Math.max(0,surplus))/10)*10, pushY=Math.min(extraPush,Math.round(yUnspent)), pushRoom=extraPush-pushY;
-  var potNeed=minPot+extraPush, potLeftToday=Math.max(0,potNeed-potRowsToday), planLeftToday=plansCalc.reduce(function(a,p){return a+p.toSave;},0);
-  var pushToday=potLeftToday+planLeftToday;
+  var leftover=emerg?0:Math.max(0,Math.floor((dayNo===1?Math.max(0,yH.lim-yH.sp-yH.pot):surplus)/10)*10), sweepLeft=leftover;
+  /* projected position of each plan at today's rate, then sweep leftovers to whoever is furthest behind */
+  function project(p){var rate=p.fromPool+p.fromSpend,base0=p.saved-p.savedToday+p.sweep;p.short=p.due?Math.max(0,p.amt-base0-rate*p.days):0;
+    var rest=Math.max(0,p.amt-base0);p.finish=rate>0?new Date(+today+(Math.ceil(rest/rate)-1)*DAY):null;p.late=!!(p.due&&p.finish&&p.finish>p.due);}
+  plansCalc.forEach(project);
+  plansCalc.filter(function(p){return p.left>0&&!p.paused;}).sort(function(a,b){return PRI_RANK[a.priority]-PRI_RANK[b.priority]||b.short-a.short||((a.due||8e15)-(b.due||8e15));})
+    .forEach(function(p){if(sweepLeft<=0)return;var want=p.priority==='On hold'?Math.max(0,p.left-p.fromPool):p.short;if(want<=0)return;var g=Math.min(sweepLeft,Math.ceil(want/10)*10);p.sweep=g;sweepLeft-=g;project(p);});
+  plansCalc.forEach(function(p){p.daily=p.fromPool+p.fromSpend+p.sweep;p.toSave=Math.max(0,p.daily-p.savedToday);});
+  var planDaily=planExtra;   /* the only part of plans that touches spending */
+  var potRowsToday=tx.filter(function(t){return t.pot&&inDay(t,today)&&!/plan: /i.test(t.payee+' '+t.note);}).reduce(function(a,t){return a+t.amt;},0);
+  var planReserve=0,goalsCalc=[],dailyGoal=0,goalToday=0;
+  var minPot=poolToday, extraPush=leftover, pushY=Math.min(leftover,Math.round(yUnspent)), pushRoom=leftover-pushY;
+  var potAlloc=poolLeft+sweepLeft, potNeed=potAlloc, potLeftToday=Math.max(0,potAlloc-potRowsToday), planLeftToday=plansCalc.reduce(function(a,p){return a+p.toSave;},0);
+  var pushToday=potLeftToday+planLeftToday, sendPlanned=poolToday+planExtra+leftover;
   var potDone=pushToday<=0&&(potToday>0);
+  /* ----- tomorrow: what tomorrow's allowance becomes if you spend `extra` more today (assumes today's send happens) ----- */
+  var crucialTmr=plansCalc.filter(function(p){return p.priority==='Crucial'&&p.need>0&&p.days>1;}).reduce(function(a,p){return a+Math.ceil(Math.max(0,p.left-p.toSave)/(p.days-1)/10)*10;},0);
+  function tomorrowFor(extra){extra=Math.max(0,extra||0);if(dLeftM<=1)return {newMonth:true,share:0,save:0,plan:0,allow:0};
+    var rem=dayBudget-H.cs-H.cp-(spentToday+extra)-Math.max(potToday,sendPlanned),share=Math.max(0,Math.min(base,rem/(dLeftM-1)));
+    var sv=shareSave(share),cr=Math.min(Math.max(0,crucialTmr-sv),Math.max(0,share-sv-spendFloor));return {share:share,save:sv,plan:cr,allow:Math.max(0,share-sv-cr)};}
+  /* largest extra spend today that keeps tomorrow at or above the floor */
+  function roomForFloor(){if(dLeftM<=1)return null;if(tomorrowFor(0).allow<spendFloor-0.5)return 0;var lo=0,hi=Math.max(1000,limitBase*4);for(var k=0;k<24;k++){var mid=(lo+hi)/2;if(tomorrowFor(mid).allow>=spendFloor-0.5)lo=mid;else hi=mid;}return Math.floor(lo/10)*10;}
+  /* ----- one day's spending vs your usual, by category (the "what was extra" part) ----- */
+  function dayReport(d,extraTx){var e=new Date(+d+DAY),from=new Date(+d-56*DAY),cats={};
+    tx.concat(extraTx||[]).forEach(function(t){if(!t.spend||t.bulk)return;var k=t.cat||'Other';var c=cats[k]=cats[k]||{cat:k,amt:0,usual:0,tx:[]};
+      if(t.d>=d&&t.d<e){c.amt+=t.amt;c.tx.push(t);}else if(t.d>=from&&t.d<d)c.usual+=t.amt/56;});
+    return Object.keys(cats).map(function(k){var c=cats[k];c.extra=Math.max(0,c.amt-c.usual);c.top=c.tx.sort(function(a,b){return b.amt-a.amt;})[0]||null;return c;}).filter(function(c){return c.amt>0;}).sort(function(a,b){return b.extra-a.extra||b.amt-a.amt;});}
+  /* ----- rules to recover from an over-spend, tomorrow ----- */
+  function fixFor(over,rep,tmr,when){when=when||'Tomorrow';var wl=when.toLowerCase(),out=[],top=(rep||[]).filter(function(c){return c.extra>=50;})[0],daysLeft=Math.max(1,dLeftM-1);
+    if(tmr&&!tmr.newMonth)out.push(when+'\u2019s allowance is '+inr(tmr.allow)+'. Treat it as the hard number \u2014 check the Add screen before each spend.');
+    if(top)out.push('Keep '+top.cat+' to your usual '+inr(Math.max(0,Math.round(top.usual/10)*10))+' '+wl+(top.top&&top.top.payee?' (skip '+top.top.payee+')':'')+'.');
+    if(over>0&&tmr&&!tmr.newMonth&&over>tmr.allow*0.5)out.push('Make '+wl+' a low-spend day: essentials only, at most '+inr(Math.max(0,Math.round((tmr.allow-over/2)/10)*10))+'. That pays back half today, the rest spreads over '+daysLeft+' days.');
+    else if(over>0)out.push('The '+inr(over)+' is spread over the '+daysLeft+' days left \u2014 about '+inr(over/daysLeft)+' less per day. One careful day clears it faster.');
+    return out;}
+  var review=(function(){var y=yH,allow=y.allow!=null?y.allow:y.lim,rep=dayReport(sod(y.d)),over=Math.max(0,y.sp-allow),under=Math.max(0,allow-y.sp);
+    return {d:y.d,spent:y.sp||0,allow:allow,over:over,under:under,pot:y.pot||0,rep:rep,perDay:over/Math.max(1,dLeftM),fix:over>0?fixFor(over,rep,{newMonth:false,allow:limitToday},'Today'):[]};})();
+  /* ----- floor heads-up: why today/tomorrow is below the floor and what brings it back ----- */
+  var tmr0=tomorrowFor(0),floor=(function(){var todayLow=limitToday<spendFloor-0.5,tmrLow=!tmr0.newMonth&&tmr0.allow<spendFloor-0.5,why=[],ways=[];
+    if(!todayLow&&!tmrLow)return {risk:false,todayLow:false,tmrLow:false,why:why,ways:ways,room:roomForFloor(),tmr:tmr0};
+    if(limitBase<base-1)why.push('Earlier over-spending is being paid back: today\u2019s share is '+inr(limitBase)+' instead of '+inr(base)+'.');
+    if(spentToday>limitToday+0.5&&tmrLow)why.push('Today is '+inr(spentToday-limitToday)+' over, so tomorrow drops to '+inr(tmr0.allow)+'.');
+    plansCalc.filter(function(p){return p.fromSpend>0;}).forEach(function(p){why.push(p.name+' (crucial) needs '+inr(p.need)+'/day until '+dl(p.due||new Date(+today+(p.days-1)*DAY))+'; savings cover '+inr(p.fromPool)+', the other '+inr(p.fromSpend)+' comes from spending.');});
+    if(limitBase<spendFloor)why.push('Your whole daily share ('+inr(limitBase)+') is below the '+inr(spendFloor)+' floor \u2014 only the \u20b9'+saveMin+' minimum is saved.');
+    var potTotal=tx.filter(function(t){return t.pot;}).reduce(function(a,t){return a+t.amt;},0),rf=roomForFloor();if(rf!=null&&!todayLow)ways.push(rf>0?'Spend at most '+inr(rf)+' more today and tomorrow stays at '+inr(spendFloor)+' or more.':'Spend nothing more today \u2014 tomorrow is already below the floor.');
+    plansCalc.filter(function(p){return p.priority==='Crucial'&&(p.fromSpend>0||p.short>0);}).forEach(function(p){var later=Math.ceil(Math.max(0,p.left)/(p.days+7)/10)*10;
+      ways.push('Move '+p.name+' a week later \u2192 '+inr(later)+'/day instead of '+inr(p.need)+', or lower the amount.');
+      if(potTotal>0)ways.push('Pay part of '+p.name+' from the pot you\u2019ve already saved ('+inr(potTotal)+') instead of from daily money.');});
+    if(spentToday>0&&!todayLow)ways.push('Add the rest of today\u2019s wants to the wishlist instead.');
+    return {risk:true,todayLow:todayLow,tmrLow:tmrLow,why:why,ways:ways,room:rf,tmr:tmr0};})();
   var spentM=tx.filter(function(t){return t.spend&&t.d>=mStart&&t.d<new Date(+today+DAY);}).reduce(function(a,t){return a+t.amt;},0);
   var potM=tx.filter(function(t){return t.pot&&t.d>=mStart;}).reduce(function(a,t){return a+t.amt;},0), potAll=tx.filter(function(t){return t.pot;}).reduce(function(a,t){return a+t.amt;},0);
   var potPushes=tx.filter(function(t){return t.pot&&t.d>=mStart;}).length;
+  var topupAll=tx.filter(function(t){return t.topup;}).reduce(function(a,t){return a+t.amt;},0);
   /* week (Mon-Sun) */
   var wd=(today.getDay()+6)%7, wStart=new Date(+today-wd*DAY), wEnd=new Date(+wStart+7*DAY);
   var week=[];for(var i=0;i<7;i++){var di=new Date(+wStart+i*DAY);var hi=(di.getMonth()===today.getMonth())?hist[di.getDate()-1]:null;week.push({d:di,sp:di<=today?spendOn(di):null,lim:hi?hi.lim:base,pot:di<=today?potOn(di):0,future:di>today,isToday:+di===+today});}
@@ -238,8 +304,100 @@ function mmModel(data, metaData, nowArg){
   var atm30=sumT(function(t){return t.atm&&t.d>=d30;}),cash30=sumT(function(t){return t.cash&&t.spend&&t.d>=d30;});
   var wallet={set:!!wSince,since:wSince,base:+walletCfg.base||0,atm30:atm30,cash30:cash30,unlogged:Math.max(0,atm30-cash30)};
   if(wSince){wallet.atmIn=sumT(function(t){return t.atm&&t.d>=wSince;});wallet.cashOut=sumT(function(t){return t.cash&&t.spend&&t.d>=wSince;});wallet.bal=wallet.base+wallet.atmIn-wallet.cashOut;}
+  /* ===== BANK BALANCE + SPARE MONEY (v15) =====
+   * You type your main bank balance now and then. From that moment the app rolls it forward:
+   *   − money that left the bank (UPI/debit spends, ATM, card bill payments, pot sends, auto-debits — with or without an SMS)
+   *   + salary on payday (last working day, for next month) and anything logged as Bonus/Extra.
+   * Credit-card spends don't leave the bank until the bill is paid, so card dues are reserved instead.
+   * Spare = estimate − everything still to leave this month − next month's salary if it's already in − a buffer you keep. */
+  var balCfg={};try{balCfg=JSON.parse(S('balanceJSON','{}'))||{};}catch(e){}
+  var bankBuffer=Math.max(0,num(S('bankBuffer','5000'))), horizon=String(S('horizon','')||'');
+  function lastWD(y,m){var d=new Date(y,m+1,0);while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()-1);return d;}
+  function dueIn(c,k){var y=Math.floor(k/12),m=k%12;return new Date(y,m,Math.min(c.day,new Date(y,m+1,0).getDate()));}
+  function seenNear(c,d){var nm=c.name.toLowerCase();return tx.some(function(t){return Math.abs(t.d-d)<=6*DAY&&(t.commitOf===c||(t.sub&&(t.payee+' '+t.sms).toLowerCase().indexOf(nm)>=0));});}
+  var fixedAll=commits.concat(subs), thisPay=lastWD(today.getFullYear(),today.getMonth()), paidThisMonth=today>=thisPay;
+  var nextPay=paidThisMonth?lastWD(today.getFullYear(),today.getMonth()+1):thisPay;
+  var bank=(function(){var amt=balCfg.amt,at=balCfg.at?new Date(balCfg.at):null;
+    if(amt===''||amt==null||!at||isNaN(at))return {set:false};
+    var o={set:true,entered:+amt,at:at,days:Math.max(0,Math.round((today-sod(at))/DAY)),spent:0,pot:0,fixed:0,other:0,missed:0,salary:0,extra:0};
+    tx.forEach(function(t){if(t.d<=at||t.card||t.cash||t.planned||t.goal||/^(salary|income|refund|reimbursement)$/i.test(t.cat))return;
+      if(t.bonus)o.extra+=t.amt;else if(t.pot)o.pot+=t.amt;else if(t.commit||t.sip||t.sub)o.fixed+=t.amt;else if(t.spend)o.spent+=t.amt;else o.other+=t.amt;});
+    for(var k=mkey(at);k<=mkey(today);k++){
+      fixedAll.forEach(function(c){var d=dueIn(c,k);if(d>sod(at)&&d<=today&&!seenNear(c,d))o.missed+=c.amt;});
+      var pd=lastWD(Math.floor(k/12),k%12);if(pd>sod(at)&&pd<=today)o.salary+=salary;}
+    o.now=o.entered-o.spent-o.pot-o.fixed-o.other-o.missed+o.salary+o.extra;o.stale=o.days>=7;return o;})();
+  var spare=(function(){
+    var monthEnd=new Date(today.getFullYear(),today.getMonth(),dim),dueSoon=[];
+    fixedAll.forEach(function(c){var d=dueIn(c,mkey(today));if(d>today&&d<=monthEnd)dueSoon.push({name:c.name,amt:c.amt,d:d});});
+    dueSoon.sort(function(a,b){return a.d-b.d;});
+    var dueTot=dueSoon.reduce(function(s,x){return s+x.amt;},0);
+    var cardOwed=accts.filter(function(a){return a.credit;}).reduce(function(s,a){return s+(a.due||0)+(a.running||0);},0);
+    var envLeft=envelopes.reduce(function(s,e){return s+e.left;},0);
+    var spendLeft=Math.max(0,limitToday-spentToday)+Math.max(0,pushToday)+(dLeftM>1?tmr0.share*(dLeftM-1):0);
+    var nextMonth=paidThisMonth?salary:0;
+    var reserve=dueTot+cardOwed+envLeft+spendLeft+nextMonth;
+    var held=plansCalc.reduce(function(s,p){return s+p.saved;},0),spentPlans=tx.filter(function(t){return t.planned;}).reduce(function(s,t){return s+t.amt;},0);
+    var potFree=Math.max(0,potAll+topupAll-held-spentPlans);
+    var o={dueSoon:dueSoon,dueTot:dueTot,cardOwed:cardOwed,envLeft:envLeft,spendLeft:spendLeft,nextMonth:nextMonth,reserve:reserve,buffer:bankBuffer,
+      potFree:potFree,horizon:horizon,nextPay:nextPay,paidThisMonth:paidThisMonth,amt:null,short:0,alloc:[],also:[],ways:[]};
+    o.efMonths=mustHaves?efund/mustHaves:0;o.efTarget=mustHaves*6;
+    /* what a typical month leaves unspent (last 6 full months) → a step-up the daily money can carry */
+    var ms=months.slice(0,6).filter(function(m){return m.hasData;});
+    o.avgSurplus=ms.length?ms.reduce(function(s,m){return s+Math.max(0,budget-m.spent-m.pot);},0)/ms.length:0;o.monthsSeen=ms.length;
+    var maxStep=Math.max(0,dayBudget-(spendFloor+lockedDaily)*dim);
+    o.stepUp=Math.max(0,Math.min(Math.floor(o.avgSurplus*0.5/500)*500,Math.floor(maxStep/500)*500));
+    /* SAVINGS AND PLANS FIRST (v16): while any Crucial/Normal plan still draws on the savings pool, spare money only
+     * finishes plans. Investing (emergency fund, SIP step-up / top-up, FD, PPF, loan prepay) opens once no plan needs savings. */
+    var live=plansCalc.filter(function(p){return !p.paused&&p.left>0&&p.priority!=='On hold';}).sort(function(a,b){return PRI_RANK[a.priority]-PRI_RANK[b.priority]||((a.due||8e15)-(b.due||8e15));});
+    o.plansFirst=live.length>0;o.investOpen=!o.plansFirst;o.livePlans=live.map(function(p){return p.name;});
+    o.planLeft=live.reduce(function(s,p){return s+p.left;},0);o.rest=0;
+    /* also worth a look: these don't use today's spare money directly */
+    if(o.investOpen&&o.stepUp>=500){var i12=0.01,n=120;o.also.push({id:'step',icon:'\ud83d\udd3c',title:'Step up your SIP by '+inr(o.stepUp)+'/month',
+      why:'Your last '+o.monthsSeen+' month'+(o.monthsSeen>1?'s':'')+' left about '+inr(o.avgSurplus)+' unspent each. Half of that as SIP: ~'+inr(o.stepUp*((Math.pow(1+i12,n)-1)/i12)*(1+i12))+' in 10 years at ~12%/yr.',
+      how:'In your fund app: Modify SIP (or turn on a 10% yearly step-up). Then tap Step up SIP here so the app counts the new amount from next month. Your daily share drops by about '+inr(o.stepUp/dim)+'.'});}
+    if(!bank.set)return o;
+    var raw=bank.now-reserve-bankBuffer;o.amt=Math.floor(raw/100)*100;
+    if(raw<0){o.short=Math.ceil(-raw/100)*100;
+      if(bank.stale)o.ways.push('Recount your balance \u2014 it was entered '+bank.days+' days ago, so the estimate may be off.');
+      if(potFree>0)o.ways.push('Move up to '+inr(Math.min(potFree,o.short))+' back from the free pot (not held for any plan).');
+      if(pushToday>0)o.ways.push('Send less to savings today \u2014 at least '+inr(saveMin)+' is still saved.');
+      if(plansCalc.some(function(p){return p.priority==='Normal'&&!p.paused&&p.left>0;}))o.ways.push('Pause Normal plans until payday.');
+      o.ways.push('Spend only on essentials until '+dl(nextPay)+'.');
+      return o;}
+    /* suggested split: plans you've committed to → emergency fund → what fits how soon you need the money */
+    var rest=Math.max(0,o.amt);
+    function give(item,want){var a=Math.min(rest,Math.floor(Math.max(0,want)/100)*100);if(a<100)return;rest-=a;
+      var same=o.alloc.filter(function(x){return x.id===item.id&&item.id!=='plan';})[0];if(same){same.amt+=a;return;}item.amt=a;o.alloc.push(item);}
+    function planItem(p){return {id:'plan',plan:p.name,icon:'\ud83d\uddd3',title:'Finish '+p.name+' now',
+      why:p.fromSpend>0?inr(p.fromSpend)+' of your daily spending goes to it today \u2014 finishing it gives that back every day.':p.fromPool>0?'Frees '+inr(p.fromPool)+'/day of savings for the pot.':'Done early \u2014 nothing left to save for it.',
+      how:'Move it to your pot account, then tap Move. It counts for the plan as a top-up \u2014 your daily money doesn\u2019t change.'};}
+    if(o.plansFirst){
+      live.filter(function(p){return p.priority==='Crucial';}).forEach(function(p){give(planItem(p),p.left);});
+      live.filter(function(p){return p.priority==='Normal';}).forEach(function(p){give(planItem(p),p.left);});
+      o.rest=rest;return o;}
+    var ef={id:'ef',icon:'\ud83d\udee1',title:'Top up your emergency fund',why:'It covers '+o.efMonths.toFixed(1)+' months of must-haves; 6 months ('+inr(o.efTarget)+') is the usual safety line.',
+      how:'Keep it where you can get it in a day: a sweep-in FD on your savings account or a liquid fund. Not in equity.'};
+    live.filter(function(p){return p.priority==='Crucial';}).forEach(function(p){give(planItem(p),p.left);});
+    if(o.efMonths<3)give(ef,mustHaves*3-efund);
+    live.filter(function(p){return p.priority==='Normal';}).forEach(function(p){give(planItem(p),p.left);});
+    if(o.efMonths<6)give(ef,Math.min(o.efTarget-efund-(o.alloc.filter(function(x){return x.id==='ef';})[0]||{amt:0}).amt,rest*0.5));
+    var bucket=horizon==='5y'?{id:'lump',icon:'\ud83d\udcc8',title:'One-time top-up into your SIP fund',why:'Money you won\u2019t touch for 5+ years can ride out market dips.',
+        how:'In your fund app open the same fund \u2192 \u201cInvest more\u201d / lump sum. No new SIP needed.'}:
+      horizon==='1-5y'?{id:'fd',icon:'\ud83c\udfe6',title:'FD, RD or a short-duration debt fund',why:'Needed in 1\u20135 years: steadier than equity, better than a savings account.',
+        how:'Match the FD/RD term to when you\u2019ll need it. Ask the advisor for today\u2019s rates.'}:
+      {id:'park',icon:'\ud83c\udd7f\ufe0f',title:horizon==='1y'?'Park it: liquid fund or sweep-in FD':'Park it safely while you decide',why:horizon==='1y'?'Needed within a year: keep it safe and easy to withdraw.':'Pick when you might need it (below) to see better options.',
+        how:'A liquid fund or sweep-in FD earns more than the savings account and can be withdrawn in a day.'};
+    if(rest>=100){bucket.amt=Math.floor(rest/100)*100;rest-=bucket.amt;o.alloc.push(bucket);}
+    o.alloc.forEach(function(x){if(x.id==='lump')x.fv10=Math.round(x.amt*Math.pow(1.12,10));});
+    commits.filter(function(c){return c.isLoan&&c.end;}).forEach(function(c){var left=(+c.end.slice(0,4)*12+(+c.end.slice(5)-1))-mkey(today)+(dayNo<c.day?1:0);if(left<2||o.amt<c.amt)return;
+      var fewer=Math.min(left,Math.floor(o.amt/c.amt));o.also.push({id:'prepay',icon:'\ud83c\udfcd',title:'Prepay part of '+c.name,
+      why:inr(fewer*c.amt)+' clears ~'+fewer+' of '+left+' EMIs early. The saving is the loan\u2019s interest rate \u2014 guaranteed.',
+      how:'Ask your lender for a part-prepayment and check the charges. Worth it when the loan rate is higher than what safe options pay.'});});
+    if(horizon==='5y')o.also.push({id:'ppf',icon:'\ud83c\udfdb',title:'PPF for long-term safe money',why:'Government-backed and tax-free interest.',how:'15-year lock-in; any amount up to \u20b91.5 lakh a year, opened at your bank.'});
+    return o;})();
   /* where the salary goes this month, in monthly rupees */
-  var plansMonthly=Math.round(planDaily*dim),potMonthly=Math.round(minPot*dim),spendableM=Math.max(0,Math.round(dayBudget-potMonthly-plansMonthly));
+  /* savings pool (plans are paid from it) + the crucial-plan top-up that comes from spending */
+  var plansMonthly=Math.round(planExtra*dim),potMonthly=Math.round(poolToday*dim),spendableM=Math.max(0,Math.round(dayBudget-potMonthly-plansMonthly));
   /* next 30 days: everything that leaves the bank */
   var cal30=[],n30=new Date(+today+30*DAY);
   function addCal(name,amt,day,kind){for(var m=0;m<2;m++){var last=new Date(today.getFullYear(),today.getMonth()+m+1,0).getDate(),dd=new Date(today.getFullYear(),today.getMonth()+m,Math.min(day,last));if(dd>=today&&dd<=n30)cal30.push({d:dd,name:name,amt:amt,kind:kind});}}
@@ -248,7 +406,7 @@ function mmModel(data, metaData, nowArg){
   plansCalc.forEach(function(p){var pd=p.date?zaParseDate(p.date):null;if(pd&&pd>=today&&pd<=n30)cal30.push({d:sod(pd),name:p.name,amt:p.amt,kind:'plan',saved:p.saved});});
   cal30.sort(function(a,b){return a.d-b.d;});
   accts.forEach(function(a){if(a.credit){a.limit=+cardLimits[a.name]||0;a.util=a.limit?(a.running+a.due)/a.limit:null;}});
-  return {envelopes:envelopes,envM:envM,dayBudget:dayBudget,saveMonthly:saveMonthly,sipStart:sipStart,sipMonths:sipMonths,sipInvested:sipInvested,bulkCats:bulkCats,bulkToday:bulkShareOn(today),commitStatus:commitStatus,capList:capList,wallet:wallet,plansMonthly:plansMonthly,potMonthly:potMonthly,spendableM:spendableM,cal30:cal30,sipDay:sipDay,sipMonthly:sipMonthly,lockedM:lockedM,lockedDaily:lockedDaily,minPot:minPot,minPotSet:minPotSet,potFactor:potFactor,overRatio:overRatio,plansCalc:plansCalc,planDaily:planDaily,extraPush:extraPush,potNeed:potNeed,potLeftToday:potLeftToday,planLeftToday:planLeftToday,potRowsToday:potRowsToday,todayKey:todayKey,limitBase:limitBase,planReserve:planReserve,goalsCalc:goalsCalc,dailyGoal:dailyGoal,goalToday:goalToday,dLeftM:dLeftM,emerg:emerg,salary:salary,commits:commits,subs:subs,subTot:subTot,committed:committed,budget:budget,base:base,weekly:weekly,credit:credit,debit:debit,cycleDay:cycleDay,dueDay:dueDay,goalPct:goalPct,sinking:sinking,efund:efund,mustHaves:mustHaves,
+  return {topupAll:topupAll,bank:bank,spare:spare,bankBuffer:bankBuffer,horizon:horizon,nextPay:nextPay,poolLeft:poolLeft,sweepLeft:sweepLeft,lockedDailyWant:lockedDaily,spendFloor:spendFloor,saveMin:saveMin,shareSave:shareSave,poolToday:poolToday,planExtra:planExtra,leftover:leftover,sendPlanned:sendPlanned,potAlloc:potAlloc,tomorrowFor:tomorrowFor,roomForFloor:roomForFloor,dayReport:dayReport,fixFor:fixFor,review:review,floor:floor,priOf:priOf,envelopes:envelopes,envM:envM,dayBudget:dayBudget,saveMonthly:saveMonthly,sipStart:sipStart,sipMonths:sipMonths,sipInvested:sipInvested,bulkCats:bulkCats,bulkToday:bulkShareOn(today),commitStatus:commitStatus,capList:capList,wallet:wallet,plansMonthly:plansMonthly,potMonthly:potMonthly,spendableM:spendableM,cal30:cal30,sipDay:sipDay,sipMonthly:sipMonthly,lockedM:lockedM,lockedDaily:lockedDaily,minPot:minPot,minPotSet:minPotSet,potFactor:potFactor,overRatio:overRatio,plansCalc:plansCalc,planDaily:planDaily,extraPush:extraPush,potNeed:potNeed,potLeftToday:potLeftToday,planLeftToday:planLeftToday,potRowsToday:potRowsToday,todayKey:todayKey,limitBase:limitBase,planReserve:planReserve,goalsCalc:goalsCalc,dailyGoal:dailyGoal,goalToday:goalToday,dLeftM:dLeftM,emerg:emerg,salary:salary,commits:commits,subs:subs,subTot:subTot,committed:committed,budget:budget,base:base,weekly:weekly,credit:credit,debit:debit,cycleDay:cycleDay,dueDay:dueDay,goalPct:goalPct,sinking:sinking,efund:efund,mustHaves:mustHaves,
     now:now,today:today,dayNo:dayNo,dim:dim,mStart:mStart,tx:tx,hist:hist,limitToday:limitToday,spentToday:spentToday,potToday:potToday,potDone:potDone,pushToday:pushToday,pushY:pushY,pushRoom:pushRoom,yH:yH,yUsual:yUsual,weekendUsual:weekendUsual,
     spentM:spentM,potM:potM,potAll:potAll,potPushes:potPushes,surplus:surplus,week:week,wStart:wStart,wEnd:wEnd,wSpent:wSpent,wBudget:wBudget,wTx:wTx,wCats:wCats,wd:wd,daysLeftW:daysLeftW,
     streakIn:streakIn,streakPot:streakPot,noSpendDays:noSpendDays,score:score,sIn:sIn,sPot:sPot,sPlan:sPlan,wDen:wDen,tod:tod,payCard:payCard,unusual:unusual,dup:dup,next:next,accts:accts,
@@ -259,6 +417,7 @@ function mmModel(data, metaData, nowArg){
  * Each insight: {id, icon, title, see (the pattern), act (strategy), save (₹/month it can free), sev 1-3}.
  * Works on the last 90 days so one odd week doesn't drive it. Used by the Advisor tab and sent to the AI. */
 function mmInsights(M){
+  var plansFirst=!!(M.spare&&M.spare.plansFirst);   /* while plans need savings, freed money goes to savings, not investing */
   var out=[],today=M.today,DAYms=DAY,d90=new Date(+today-90*DAYms),sp=M.tx.filter(function(t){return t.spend&&t.d>=d90&&t.d<new Date(+today+DAYms);});
   if(sp.length<8)return out;
   var spanDays=Math.max(14,Math.round((today-Math.max(+d90,+sp[0].d))/DAYms)+1),perM=30.4/spanDays;
@@ -299,10 +458,12 @@ function mmInsights(M){
   if(all&&cardT/all>0.45)add({id:'card',icon:'\ud83d\udcb3',sev:2,title:Math.round(cardT/all*100)+'% of spending is on credit',see:'Card payments don\u2019t feel like money leaving. People typically spend more on cards than with UPI or cash for the same things.',act:'Keep the card for fuel and bills only; pay daily spends by UPI from the account you watch. Pay the card bill in full every month.',save:cardT*perM*0.1});
   /* 9. Loans ending: money that becomes free */
   M.commits.filter(function(c){return c.isLoan&&c.end;}).forEach(function(c){
-    add({id:'loan-'+c.id,icon:'\ud83c\udfc1',sev:1,title:zaEsc(c.name)+' ends '+c.end,see:'From the month after, '+inr(c.amt)+' a month stops going out. If nothing is decided, it will simply be spent \u2014 lifestyle creep.',act:'Decide now: when it ends, raise your SIP by '+inr(Math.round(c.amt*0.7/500)*500)+' and add the rest to the emergency fund. Same take-home feel, much more saved.',save:0});});
+    add({id:'loan-'+c.id,icon:'\ud83c\udfc1',sev:1,title:zaEsc(c.name)+' ends '+c.end,see:'From the month after, '+inr(c.amt)+' a month stops going out. If nothing is decided, it will simply be spent \u2014 lifestyle creep.',act:plansFirst?'Decide now: when it ends, add '+inr(c.amt)+' to your monthly savings target on the Save tab, so your plans fill faster. Same take-home feel, much more saved.':'Decide now: when it ends, raise your SIP by '+inr(Math.round(c.amt*0.7/500)*500)+' and add the rest to the emergency fund. Same take-home feel, much more saved.',save:0});});
   /* 10. Opportunity cost of today's leaks */
   var leak=out.reduce(function(a,o){return a+o.save;},0);
-  if(leak>0){var fv=0;for(var m=0;m<120;m++)fv=(fv+leak)*(1+0.12/12);
+  if(leak>0&&plansFirst){var pl=M.spare.livePlans,dd=M.dim||30;
+    out.push({id:'future',icon:'\ud83c\udf31',sev:1,title:'Put the freed money to work on your plans',see:'Fixing the items above frees about '+inr(leak)+'/month (~'+inr(leak/dd)+'/day). Right now '+pl.slice(0,2).map(zaEsc).join(' and ')+(pl.length>2?' and '+(pl.length-2)+' more':'')+' still need savings.',act:'Raise your monthly savings target on the Save tab by what you actually free, so plans fill sooner. Investing comes after the plans are done.',save:0});}
+  else if(leak>0){var fv=0;for(var m=0;m<120;m++)fv=(fv+leak)*(1+0.12/12);
     out.push({id:'future',icon:'\ud83c\udf31',sev:1,title:'What these leaks are worth long-term',see:'Fixing the items above frees about '+inr(leak)+'/month. Invested at a 12%/yr long-run equity assumption, that\u2019s about '+inr(fv)+' in 10 years (illustration, not a promise).',act:'Automate it: raise the SIP by the amount you actually free each month, so the saving happens before you can spend it.',save:0});}
   return out.sort(function(a,b){return b.sev-a.sev||b.save-a.save;});
 }

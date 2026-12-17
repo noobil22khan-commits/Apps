@@ -23,17 +23,25 @@
   <nav id="bar" style="display:none" aria-label="Sections">
     <button type="button" data-t="today" class="on"><span>☀️</span>Today</button>
     <button type="button" data-t="add"><span>➕</span>Add</button>
-    <button type="button" data-t="plan"><span>📅</span>Plan</button>
-    <button type="button" data-t="habits"><span>🔥</span>Habits</button>
+    <button type="button" data-t="month"><span>📅</span>Month</button>
+    <button type="button" data-t="save"><span>💰</span>Save</button>
     <button type="button" data-t="advisor"><span>🧠</span>Advisor</button>
+    <button type="button" data-t="you"><span>👤</span>You</button>
   </nav>
   <button class="gear" type="button" onclick="window.__showSetup()" aria-label="Connection settings">⚙︎</button>
 
-  <!-- Order matters: bridge → core maths (generated) → in-place updates → app screens → interaction layer -->
+  <!-- Order matters: bridge → core maths (generated) → in-place updates → shared app layer → one file per tab → interactions → feel -->
   <script src="scripts/bridge.js"></script>
   <script src="scripts/core.js"></script>
   <script src="scripts/morph.js"></script>
   <script src="scripts/app.js"></script>
+  <script src="scripts/tabs/today.js"></script>
+  <script src="scripts/tabs/add.js"></script>
+  <script src="scripts/tabs/month.js"></script>
+  <script src="scripts/tabs/save.js"></script>
+  <script src="scripts/tabs/advisor.js"></script>
+  <script src="scripts/tabs/you.js"></script>
+  <script src="scripts/bind.js"></script>
   <script src="scripts/ux.js"></script>
 </body>
 </html>
