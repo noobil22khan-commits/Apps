@@ -52,23 +52,23 @@ function tPlanAlert(M){var bad=M.plansCalc.filter(function(p){return p.priority=
   return card(bad.map(function(p){var i=planIndex(p);
     return '<div class="palert"><b>\ud83d\uddd3 '+zaEsc(p.name)+' will be '+inr(p.short)+' short on '+dl(p.due)+'</b>'+
       '<div class="m3l" style="margin-top:4px;line-height:1.5">'+inr(p.saved)+' of '+inr(p.amt)+' saved. '+inr(p.daily)+'/day is what fits without going under your '+inr(M.spendFloor)+' floor'+(p.finish?' \u2014 at this pace it\u2019s fully saved around '+dl(p.finish):'')+'.</div>'+
-      '<div class="m3l" style="margin-top:4px">Move the date, lower the amount, or top it up from the free pot ('+inr(potFree(M))+').</div>'+
-      (i>=0?'<button class="mini" data-potmove="'+i+'" style="margin:8px 6px 0 0">\ud83d\udcb0 Move from pot</button><button class="mini" data-planedit="'+i+'" style="margin:8px 0 0">Change date or amount</button>':'')+'</div>';}).join(''),'border-color:rgba(240,96,94,.45);margin-bottom:12px');}
+      '<div class="m3l" style="margin-top:4px">Move the date or lower the amount'+(p.separate?', or move some pot money into it':'')+'.</div>'+
+      (i>=0?(p.separate?'<button class="mini" data-potmove="'+i+'" style="margin:8px 6px 0 0">\ud83d\udcb0 Move from pot</button>':'')+'<button class="mini" data-planedit="'+i+'" style="margin:8px 0 0">Change date or amount</button>':'')+'</div>';}).join(''),'border-color:rgba(240,96,94,.45);margin-bottom:12px');}
 
 /* ---------- today's send: one amount, split between plans and the pot ---------- */
 /* ONE transfer into ONE pot. Plans don't get their own transfer \u2014 part of the pot is simply set aside for them. */
-function tSendCard(M){var G=C.G,potT=Math.max(1,M.lockedM),done=M.pushToday<=0,rows='',notes=[],forPlans=M.plansCalc.filter(function(p){return p.toSave>0;});
-  if(forPlans.length){rows+='<div class="m3l" style="margin:2px 0 2px">Inside the pot, set aside for</div>';
-    forPlans.forEach(function(p){rows+='<div class="m3kv"><span>'+zaEsc(p.name)+' <span class="m3tg" style="'+tgS(PRI_TAG[p.priority]||'n')+'">'+p.priority+'</span></span><b>'+inr(p.toSave)+'</b></div>';});
-    if(M.potLeftToday>0)rows+='<div class="m3kv"><span>Free savings</span><b>'+inr(M.potLeftToday)+'</b></div>';}
+function tSendCard(M){var G=C.G,potT=Math.max(1,M.lockedM),done=M.pushToday<=0,rows='',notes=[],forPlans=M.plansCalc.filter(function(p){return p.separate&&p.toSave>0;});
+  /* only plans set to "save separately" show as their own transfer; everything else is one pot amount */
+  if(forPlans.length){rows+='<div class="m3kv"><span>To your pot</span><b>'+inr(M.potLeftToday)+'</b></div>';
+    forPlans.forEach(function(p){rows+='<div class="m3kv"><span>'+zaEsc(p.name)+' (separate)</span><b>'+inr(p.toSave)+'</b></div>';});}
   if(M.leftover>0)notes.push('includes '+inr(M.leftover)+' you didn\u2019t spend earlier');
   if(M.poolToday<M.lockedDailyWant)notes.push('smaller than your usual '+inr(M.lockedDailyWant)+' so you keep '+inr(M.spendFloor)+' to spend');
   var right=done?(M.potToday>0?'<div class="hero2n" style="color:'+G+';font-size:26px">\u2713 '+inr(M.potToday)+'</div><div class="m3l">saved today. See you tomorrow.</div>':'<div class="m3l">Nothing to send today.</div>'):
-    '<div class="hero2n" style="color:'+G+';font-size:30px">'+inr(M.pushToday)+'</div><div class="m3l" style="margin-bottom:4px">one transfer to your pot today</div>'+rows;
+    '<div class="hero2n" style="color:'+G+';font-size:30px">'+inr(M.pushToday)+'</div><div class="m3l" style="margin-bottom:4px">'+(forPlans.length?'to send today':'to your pot today')+'</div>'+rows;
   return card(hd('\ud83d\udcb0 Save today',M.streakPot?'\ud83d\udd25 '+M.streakPot+' day'+(M.streakPot>1?'s':'')+' in a row':'')+
     '<div class="send"><div>'+jar(M.potM/potT,inr(M.potM),96)+'</div><div class="sendr">'+right+'</div></div>'+
     (done?'':(notes.length?'<div class="m3l" style="margin-top:8px">'+notes.join(' \u00b7 ')+'</div>':'')+'<button class="big" data-act="pushed">\u2713 I\u2019ve sent '+inr(M.pushToday)+'</button>')+
-    '<div class="m3l" style="margin-top:8px">Pot '+inr(M.potBal)+' in total'+(M.potHeld>0?' ('+inr(Math.min(M.potHeld,Math.max(0,M.potBal)))+' set aside for plans)':'')+' \u00b7 '+inr(M.potM)+' added this month of your '+inr(M.lockedM)+' target. At least '+inr(M.saveMin)+' is saved every day.</div>','margin-bottom:12px');}
+    '<div class="m3l" style="margin-top:8px">Pot '+inr(M.potBal)+' \u00b7 '+inr(M.potM)+' added this month of your '+inr(M.lockedM)+' target. At least '+inr(M.saveMin)+' is saved every day.</div>','margin-bottom:12px');}
 
 /* ---------- caps only when they need attention (full list is on Month) ---------- */
 function tCapAlert(M){var c=M.capList.filter(function(x){return x.state!=='ok'&&M.bulkCats.indexOf(x.name.toLowerCase())<0;});if(!c.length)return '';

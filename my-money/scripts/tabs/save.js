@@ -68,9 +68,10 @@ function tPlans(M){var app=APP.raw.app,pc=M.plansCalc,pri=APP.pri||'Normal',tot=
   h+=pc.map(function(p){var i=planIndex(p),pr=p.amt?Math.min(1,p.saved/p.amt):0,st=planStatus(M,p);
     var acts=i<0?(p.key?'<div class="pacts">'+chip(p.paused?'\u25b6 Resume':'\u23f8 Pause','data-act="fundpause" data-fk="'+zaEsc(p.key)+'"',p.paused)+'<button class="mini" data-act="fundedit" data-fk="'+zaEsc(p.key)+'">Edit \u20b9</button><button class="mini" data-act="fundoff" data-fk="'+zaEsc(p.key)+'">Remove</button></div>':'<div class="m3l">Yearly fund</div>'):
       '<div class="seg pri">'+PRIS.map(function(x){return '<button type="button" data-planpri="'+i+'" data-v="'+x+'" class="'+(p.priority===x?'on':'')+'">'+x+'</button>';}).join('')+'</div>'+
-      '<div class="pacts">'+chip(p.paused?'\u25b6 Resume':'\u23f8 Pause','data-planpause="'+i+'"',p.paused)+(p.left>0?'<button class="mini" data-potmove="'+i+'">\ud83d\udcb0 From pot</button>':'')+'<button class="mini" data-planedit="'+i+'">Edit</button><button class="mini" data-bought="'+i+'">Bought \u2713</button><button type="button" class="xbtn" data-delplan="'+i+'" aria-label="Remove plan">\u2715</button></div>';
+      '<div class="seg" style="margin-top:6px"><button type="button" data-plansrc="'+i+'" data-v="pot" class="'+(p.separate?'':'on')+'">Use pot money</button><button type="button" data-plansrc="'+i+'" data-v="sep" class="'+(p.separate?'on':'')+'">Save separately</button></div>'+
+      '<div class="pacts">'+chip(p.paused?'\u25b6 Resume':'\u23f8 Pause','data-planpause="'+i+'"',p.paused)+(p.separate&&p.left>0?'<button class="mini" data-potmove="'+i+'">\ud83d\udcb0 From pot</button>':'')+'<button class="mini" data-planedit="'+i+'">Edit</button><button class="mini" data-bought="'+i+'">Bought \u2713</button><button type="button" class="xbtn" data-delplan="'+i+'" aria-label="Remove plan">\u2715</button></div>';
     return '<div class="plan"><div class="planh"><b>'+zaEsc(p.name)+'</b><b>'+inr(p.amt)+'</b></div><div class="pbar"><i style="width:'+(pr*100).toFixed(0)+'%;background:'+st.col+'"></i></div>'+
-      '<div class="m3l">'+inr(p.saved)+' saved'+(p.fromPot?' ('+inr(p.fromPot)+' from pot)':'')+(p.due?' \u00b7 by '+dl(p.due)+' ('+p.days+' day'+(p.days>1?'s':'')+' left)':'')+'</div><div class="pstat" style="color:'+st.col+'">'+st.txt+'</div>'+acts+'</div>';}).join('');
+      '<div class="m3l">'+(p.separate?inr(p.saved)+' saved separately':inr(p.saved)+' covered by your pot')+(p.due?' \u00b7 by '+dl(p.due)+' ('+p.days+' day'+(p.days>1?'s':'')+' left)':'')+'</div><div class="pstat" style="color:'+st.col+'">'+st.txt+'</div>'+acts+'</div>';}).join('');
   if(!pc.length)h+='<div class="m3l" style="padding:8px 0">Nothing planned yet.</div>';
   var off=Object.keys(app.fundCfg||{}).filter(function(k){return app.fundCfg[k].off;});
   if(off.length)h+='<div class="m3l" style="margin-top:6px">Removed yearly funds: '+off.map(function(k){return zaEsc(k)+' <span data-act="fundoff" data-fk="'+zaEsc(k)+'" style="color:#5AA2EE;cursor:pointer">restore</span>';}).join(' \u00b7 ')+'</div>';
@@ -81,25 +82,13 @@ function tPlans(M){var app=APP.raw.app,pc=M.plansCalc,pri=APP.pri||'Normal',tot=
   return card(h,'margin-bottom:12px');}
 
 /* ---------- the ONE pot: one balance; plans are just labels on part of it ---------- */
-function tPot(M){var bal=Math.max(0,M.potBal),held=Math.min(M.potHeld,bal),free=potFree(M),hp=bal?held/bal:0;
-  var parts=M.plansCalc.filter(function(p){return p.saved>0;}).map(function(p){return '<div class="m3kv"><span>\u00b7 '+zaEsc(p.name)+'</span><b>'+inr(p.saved)+'</b></div>';}).join('');
+/* ---------- the ONE pot: one balance, no split. Plans that "save separately" are listed apart. ---------- */
+function tPot(M){var bal=Math.max(0,M.potBal),sep=M.plansCalc.filter(function(p){return p.separate&&p.saved>0;});
   return card(hd('\ud83d\udcb0 Your pot',M.streakPot?'\ud83d\udd25 '+M.streakPot+'-day streak':'')+'<div class="send"><div>'+jar(M.potM/Math.max(1,M.lockedM),inr(M.potM),100)+'</div><div class="sendr">'+
-    '<div class="hero2n" style="font-size:26px">'+inr(bal)+'</div><div class="m3l" style="margin-bottom:6px">one pot, all your savings</div>'+
-    '<div class="potsplit" aria-hidden="true"><i style="width:'+(hp*100).toFixed(0)+'%"></i></div>'+
-    '<div class="m3kv"><span>Set aside for plans</span><b>'+inr(held)+'</b></div>'+parts+
-    '<div class="m3kv"><span>Free</span><b style="color:#34C08F">'+inr(free)+'</b></div>'+
+    '<div class="hero2n" style="font-size:26px">'+inr(bal)+'</div><div class="m3l" style="margin-bottom:6px">in your pot</div>'+
     '<div class="m3kv"><span>Added this month</span><b>'+inr(M.potM)+' <span class="m3l">/ '+inr(M.lockedM)+'</span></b></div></div></div>'+
-    (M.potGap>0?'<div class="m3l" style="color:#E2A23B;margin-top:8px;line-height:1.5">Plans count '+inr(M.potGap)+' more than the pot shows. If that money was in your pot before the app tracked it, add it once.</div>':'')+
-    '<div class="m3l" style="margin-top:8px;line-height:1.5">Every send goes into this one pot. Plans don\u2019t get separate transfers \u2014 part of the pot is simply marked for them. '+(M.potStart?'Includes '+inr(M.potStart)+' from before the app. ':'')+'<span data-act="potstart" style="color:#5AA2EE;cursor:pointer">'+(M.potStart?'Change':'Had money in it before?')+'</span></div>'+
-    tPotUse(M),'margin-bottom:12px');}
-/* the free pot can finish plans: one tap moves it (Crucial first), then daily savings go back to the pot */
-function tPotUse(M){var live=M.plansCalc.filter(function(p){return !p.paused&&p.left>0&&planIndex(p)>=0;});if(!live.length)return '';
-  var fill=potFillPlan(M),tot=fill.reduce(function(a,x){return a+x.amt;},0),left=live.reduce(function(a,p){return a+p.left;},0);
-  if(!tot)return '<div class="m3l" style="margin-top:10px;line-height:1.5">\ud83c\udfaf Plans still need '+inr(left)+'. Have pot money from before the app tracked it? Tap <b>\ud83d\udcb0 From pot</b> on a plan above and type the amount.</div>';
-  var done=tot>=left-0.5;
-  return '<div class="potuse"><div class="m3l" style="line-height:1.5"><b style="color:#E6EAF2">Use the pot to finish your plans</b><br>'+fill.map(function(x){return zaEsc(x.name)+' '+inr(x.amt)+(x.done?' \u2713':'');}).join(' \u00b7 ')+
-    (done?'<br>That finishes every plan, so from tomorrow your daily savings go back to the pot.':'<br>'+inr(left-tot)+' still to save after this \u2014 daily savings keep paying the plans.')+'</div>'+
-    '<button class="big" data-act="potfill" style="margin-top:8px">Move '+inr(tot)+' from pot</button></div>';}
+    (sep.length?'<div class="addlab">Saved separately (not in the pot)</div>'+sep.map(function(p){return '<div class="m3kv"><span>'+zaEsc(p.name)+'</span><b>'+inr(p.saved)+'</b></div>';}).join(''):'')+
+    '<div class="m3l" style="margin-top:8px;line-height:1.5">Plans set to <b>Use pot money</b> are paid from this balance when you buy them. Set a plan to <b>Save separately</b> if you want its own transfer and its own balance.</div>','margin-bottom:12px');}
 
 /* ---------- impulse wishlist: 48-hour cool-off ---------- */
 function tWishlist(M){var wl=APP.raw.app.wish||[];

@@ -93,12 +93,12 @@ function mmModel(data, metaData, nowArg){
     t.topup=/^(plan top-?up|top-?up)$/.test(lc);                 /* spare bank money put into a plan: counts for the plan, NOT a pot send, so the daily budget is untouched */
     t.potmove=/^pot ?to ?plan$/.test(lc);                        /* money already in the pot earmarked for a plan: nothing leaves the bank, it just moves from "free pot" to the plan */
     t.spend=!(t.atm||t.pot||t.goal||t.sip||t.billPay||t.commit||t.sub||t.planned||t.bonus||t.invest||t.topup||t.potmove||/^(transfer|self|salary|income|reimbursement|reimbursable|refund)$/.test(lc));
-    /* ONE POT: a day's savings go in as one row. Plans are labels on part of the pot, written in the note:
-       "Pot ₹10 · Plan: Pondi trip ₹170". Older rows ("Plan: Pondi trip" as payee/note, no ₹) label the whole row. */
-    t.marks=[];t.markTot=0;
-    if(t.pot||t.topup||t.potmove){var mre=/plan:\s*([^\u20b9\u00b7]+?)\s*\u20b9\s*([0-9][0-9,]*)/gi,mm;while((mm=mre.exec(t.note)))t.marks.push({name:planKey(mm[1]),amt:num(mm[2])});
-      if(!t.marks.length){var m2=/plan:\s*(.+?)\s*(?:\u00b7|$)/i.exec(t.payee)||/plan:\s*(.+?)\s*(?:\u00b7|$)/i.exec(t.note);if(m2)t.marks.push({name:planKey(m2[1]),amt:t.amt});}
-      t.markTot=Math.min(t.amt,t.marks.reduce(function(a,k){return a+k.amt;},0));}
+    /* ONE POT: every daily send is pot money, whatever its note says (old split notes are ignored).
+       Only a plan set to "save separately" has its own rows: category "Plan save" (or a top-up / pot-to-plan move) naming the plan. */
+    t.plansave=/^plan ?save$/.test(lc);
+    t.sepPaid=t.planned&&/plan savings/i.test(t.note);   /* bought from a separately saved plan: not taken from the pot */
+    t.planName='';if(t.plansave||t.topup||t.potmove){var m2=/plan:\s*(.+?)\s*(?:\u00b7|\u20b9|$)/i.exec(t.payee)||/plan:\s*(.+?)\s*(?:\u00b7|\u20b9|$)/i.exec(t.note);if(m2)t.planName=planKey(m2[1]);}
+    if(t.plansave)t.spend=false;
     t.cat=t.cat||'Uncategorised'; tx.push(t);});
   tx.sort(function(a,b){return a.d-b.d;});
   /* money moved into the emergency fund from the app adds to the fund you set */
@@ -169,16 +169,30 @@ function mmModel(data, metaData, nowArg){
   var PRI_RANK={Crucial:0,Normal:1,'On hold':2};
   goalPct=salary?Math.round(saveMonthly/salary*100):0;
   var minPotSet=saveMin, potFactor=1, overRatio=1;   /* kept for older callers; the "cut" no longer exists */
-  var plansCalc=plansIn.filter(function(p){return !p.bought;}).map(function(p){var nm=planKey(p.name);
-    var markOf=function(t){return t.marks.reduce(function(a,k){return a+(k.name===nm?k.amt:0);},0);};
-    var rows=tx.filter(function(t){return t.marks.length&&markOf(t)>0;}),saved=rows.reduce(function(a,t){return a+markOf(t);},0);
-    var fromPot=rows.filter(function(t){return t.potmove;}).reduce(function(a,t){return a+markOf(t);},0);
-    /* only real sends count as "saved today"; money moved from the pot is old savings, so today's send is still asked for */
-    var savedToday=rows.filter(function(t){return !t.potmove&&inDay(t,today);}).reduce(function(a,t){return a+markOf(t);},0);
-    var pd=p.date?zaParseDate(p.date):null,due=pd?sod(pd):null,days=due?Math.max(1,Math.round((due-today)/DAY)+1):dLeftM,left=Math.max(0,(+p.amt||0)-saved);
-    var pri=priOf(p.priority),paused=!!p.paused,startToday=left+savedToday,need=left>0&&!paused?Math.min(startToday,Math.ceil(startToday/days/10)*10):0;
-    return {fund:!!p.fund,key:p.key||'',paused:paused,name:p.name,amt:+p.amt||0,date:p.date||'',due:due,priority:pri,saved:saved,fromPot:fromPot,left:left,days:days,need:need,
-      fromPool:0,fromSpend:0,sweep:0,daily:0,savedToday:savedToday,toSave:0,short:0,finish:null,late:false,overdue:!!(due&&due<today&&left>0)};});
+  /* ----- ONE POT balance. potAnchor = the balance you confirmed on a day; rows from that day on are added to it. ----- */
+  var potAnchor=null;try{potAnchor=JSON.parse(S('potAnchorJSON','null'));}catch(e){}
+  var anchorDay=potAnchor&&potAnchor.from?sod(zaParseDate(potAnchor.from)):null;
+  function afterAnchor(t){return !anchorDay||t.d>=anchorDay;}
+  function potBalOf(t){if(!afterAnchor(t))return 0;
+    if(t.pot)return t.amt;if(t.topup&&!sepNames[t.planName])return t.amt;if(t.potmove&&sepNames[t.planName])return -t.amt;if(t.planned&&!t.sepPaid)return -t.amt;return 0;}
+  var sepNames={};plansIn.forEach(function(p){if(p.separate&&!p.bought)sepNames[planKey(p.name)]=1;});
+  var potBal=(potAnchor?(+potAnchor.amt||0):0)+tx.reduce(function(a,t){return a+potBalOf(t);},0);
+  var potTodayRows=tx.filter(function(t){return inDay(t,today);}).reduce(function(a,t){return a+potBalOf(t);},0);
+  var potCover=Math.max(0,potBal-potTodayRows);   /* what the pot held before today's send: plans using the pot are judged on this */
+  var plansCalc=plansIn.filter(function(p){return !p.bought;}).map(function(p){var nm=planKey(p.name),sep=!!p.separate;
+    /* a plan's own money: "Plan save" rows, top-ups and pot-to-plan moves naming it (kept even if you switch it back to the pot) */
+    var own=sep?tx.filter(function(t){return (t.plansave||t.potmove||t.topup)&&t.planName===nm&&afterAnchor(t);}):[];
+    var ownSaved=own.reduce(function(a,t){return a+t.amt;},0),fromPot=own.filter(function(t){return t.potmove;}).reduce(function(a,t){return a+t.amt;},0);
+    var savedToday=own.filter(function(t){return t.plansave&&inDay(t,today);}).reduce(function(a,t){return a+t.amt;},0);
+    var pd=p.date?zaParseDate(p.date):null,due=pd?sod(pd):null,days=due?Math.max(1,Math.round((due-today)/DAY)+1):dLeftM;
+    return {fund:!!p.fund,key:p.key||'',paused:!!p.paused,separate:sep,name:p.name,amt:+p.amt||0,date:p.date||'',due:due,priority:priOf(p.priority),ownSaved:ownSaved,potPart:0,saved:ownSaved,fromPot:fromPot,
+      left:0,days:days,need:0,fromPool:0,fromSpend:0,sweep:0,daily:0,savedToday:savedToday,toSave:0,short:0,finish:null,late:false,overdue:false};});
+  /* plans that use the pot are covered by the pot balance in order: Crucial, Normal, On hold, nearest date first */
+  (function(){var start=potCover,disp=Math.max(0,potBal);
+    plansCalc.filter(function(p){return !p.separate;}).sort(function(a,b){return PRI_RANK[a.priority]-PRI_RANK[b.priority]||((a.due||8e15)-(b.due||8e15));})
+      .forEach(function(p){var want=Math.max(0,p.amt-p.ownSaved),s=Math.min(want,start),d=Math.min(want,disp);start-=s;disp-=d;p.startCover=s;p.potPart=d;p.saved=p.ownSaved+d;});})();
+  plansCalc.forEach(function(p){p.left=Math.max(0,p.amt-p.saved);var startToday=p.separate?p.left+p.savedToday:Math.max(0,p.amt-p.ownSaved-(p.startCover||0));
+    p.need=startToday>0&&!p.paused?Math.min(startToday,Math.ceil(startToday/p.days/10)*10):0;p.overdue=!!(p.due&&p.due<today&&p.left>0);});
   var poolToday=shareSave(limitBase), poolLeft=poolToday, roomBelow=Math.max(0,limitBase-poolToday-spendFloor);
   var planOrder=plansCalc.filter(function(p){return p.need>0;}).sort(function(a,b){return PRI_RANK[a.priority]-PRI_RANK[b.priority]||((a.due||8e15)-(b.due||8e15));});
   planOrder.forEach(function(p){if(p.priority==='On hold')return;var take=Math.min(p.need,poolLeft);p.fromPool=take;poolLeft-=take;
@@ -198,10 +212,13 @@ function mmModel(data, metaData, nowArg){
     .forEach(function(p){if(sweepLeft<=0)return;var want=p.priority==='On hold'?Math.max(0,p.left-p.fromPool):p.short;if(want<=0)return;var g=Math.min(sweepLeft,Math.ceil(want/10)*10);p.sweep=g;sweepLeft-=g;project(p);});
   plansCalc.forEach(function(p){p.daily=p.fromPool+p.fromSpend+p.sweep;p.toSave=Math.max(0,p.daily-p.savedToday);});
   var planDaily=planExtra;   /* the only part of plans that touches spending */
-  var potRowsToday=tx.filter(function(t){return t.pot&&inDay(t,today);}).reduce(function(a,t){return a+Math.max(0,t.amt-t.markTot);},0);   /* the unlabelled part of today's sends */
+  /* plans using the pot get no transfer of their own: their share simply stays in today's ONE pot send */
+  plansCalc.forEach(function(p){if(!p.separate)p.toSave=0;});
+  var potRowsToday=tx.filter(function(t){return t.pot&&inDay(t,today);}).reduce(function(a,t){return a+t.amt;},0);
   var planReserve=0,goalsCalc=[],dailyGoal=0,goalToday=0;
   var minPot=poolToday, extraPush=leftover, pushY=Math.min(leftover,Math.round(yUnspent)), pushRoom=leftover-pushY;
-  var potAlloc=poolLeft+sweepLeft, potNeed=potAlloc, potLeftToday=Math.max(0,potAlloc-potRowsToday), planLeftToday=plansCalc.reduce(function(a,p){return a+p.toSave;},0);
+  var potPlanDaily=plansCalc.reduce(function(a,p){return a+(p.separate?0:p.daily);},0);
+  var potAlloc=poolLeft+sweepLeft+potPlanDaily, potNeed=potAlloc, potLeftToday=Math.max(0,potAlloc-potRowsToday), planLeftToday=plansCalc.reduce(function(a,p){return a+p.toSave;},0);
   var pushToday=potLeftToday+planLeftToday, sendPlanned=poolToday+planExtra+leftover;
   var potDone=pushToday<=0&&(potToday>0);
   /* ----- tomorrow: what tomorrow's allowance becomes if you spend `extra` more today (assumes today's send happens) ----- */
@@ -242,11 +259,11 @@ function mmModel(data, metaData, nowArg){
   var potM=tx.filter(function(t){return t.pot&&t.d>=mStart;}).reduce(function(a,t){return a+t.amt;},0), potAll=tx.filter(function(t){return t.pot;}).reduce(function(a,t){return a+t.amt;},0);
   var potPushes=tx.filter(function(t){return t.pot&&t.d>=mStart;}).length;
   var topupAll=tx.filter(function(t){return t.topup;}).reduce(function(a,t){return a+t.amt;},0);
-  /* ONE POT balance: money from before the app + every send (old split rows included) + plan top-ups − plans you bought from it.
-     "Held" is just the part labelled for plans; "free" is the rest. */
-  var potStart=Math.max(0,num(S('potStart','0'))),spentPlansAll=tx.filter(function(t){return t.planned;}).reduce(function(a,t){return a+t.amt;},0);
-  var potBal=potStart+potAll+topupAll-spentPlansAll,potHeld=plansCalc.reduce(function(a,p){return a+p.saved;},0);
-  var potFree=Math.max(0,potBal-potHeld),potGap=Math.max(0,potHeld-potBal);
+  /* potBal was worked out above (confirmed balance + sends since). Plans using the pot are counted inside it; "free" is the rest. */
+  var potStart=potAnchor?(+potAnchor.amt||0):0;
+  var potHeld=plansCalc.reduce(function(a,p){return a+(p.separate?0:p.potPart);},0);
+  var sepHeld=plansCalc.reduce(function(a,p){return a+(p.separate?p.ownSaved:0);},0);
+  var potFree=Math.max(0,potBal-potHeld),potGap=0;
   /* week (Mon-Sun) */
   var wd=(today.getDay()+6)%7, wStart=new Date(+today-wd*DAY), wEnd=new Date(+wStart+7*DAY);
   var week=[];for(var i=0;i<7;i++){var di=new Date(+wStart+i*DAY);var hi=(di.getMonth()===today.getMonth())?hist[di.getDate()-1]:null;week.push({d:di,sp:di<=today?spendOn(di):null,lim:hi?hi.lim:base,pot:di<=today?potOn(di):0,future:di>today,isToday:+di===+today});}
@@ -422,7 +439,7 @@ function mmModel(data, metaData, nowArg){
   plansCalc.forEach(function(p){var pd=p.date?zaParseDate(p.date):null;if(pd&&pd>=today&&pd<=n30)cal30.push({d:sod(pd),name:p.name,amt:p.amt,kind:'plan',saved:p.saved});});
   cal30.sort(function(a,b){return a.d-b.d;});
   accts.forEach(function(a){if(a.credit){a.limit=+cardLimits[a.name]||0;a.util=a.limit?(a.running+a.due)/a.limit:null;}});
-  return {emergCut:emergCut,potStart:potStart,potBal:potBal,potHeld:potHeld,potFree:potFree,potGap:potGap,topupAll:topupAll,bank:bank,spare:spare,bankBuffer:bankBuffer,horizon:horizon,nextPay:nextPay,poolLeft:poolLeft,sweepLeft:sweepLeft,lockedDailyWant:lockedDaily,spendFloor:spendFloor,saveMin:saveMin,shareSave:shareSave,poolToday:poolToday,planExtra:planExtra,leftover:leftover,sendPlanned:sendPlanned,potAlloc:potAlloc,tomorrowFor:tomorrowFor,roomForFloor:roomForFloor,dayReport:dayReport,fixFor:fixFor,review:review,floor:floor,priOf:priOf,envelopes:envelopes,envM:envM,dayBudget:dayBudget,saveMonthly:saveMonthly,sipStart:sipStart,sipMonths:sipMonths,sipInvested:sipInvested,bulkCats:bulkCats,bulkToday:bulkShareOn(today),commitStatus:commitStatus,capList:capList,wallet:wallet,plansMonthly:plansMonthly,potMonthly:potMonthly,spendableM:spendableM,cal30:cal30,sipDay:sipDay,sipMonthly:sipMonthly,lockedM:lockedM,lockedDaily:lockedDaily,minPot:minPot,minPotSet:minPotSet,potFactor:potFactor,overRatio:overRatio,plansCalc:plansCalc,planDaily:planDaily,extraPush:extraPush,potNeed:potNeed,potLeftToday:potLeftToday,planLeftToday:planLeftToday,potRowsToday:potRowsToday,todayKey:todayKey,limitBase:limitBase,planReserve:planReserve,goalsCalc:goalsCalc,dailyGoal:dailyGoal,goalToday:goalToday,dLeftM:dLeftM,emerg:emerg,salary:salary,commits:commits,subs:subs,subTot:subTot,committed:committed,budget:budget,base:base,weekly:weekly,credit:credit,debit:debit,cycleDay:cycleDay,dueDay:dueDay,goalPct:goalPct,sinking:sinking,efund:efund,mustHaves:mustHaves,
+  return {emergCut:emergCut,potStart:potStart,potAnchor:potAnchor,sepHeld:sepHeld,potBal:potBal,potHeld:potHeld,potFree:potFree,potGap:potGap,topupAll:topupAll,bank:bank,spare:spare,bankBuffer:bankBuffer,horizon:horizon,nextPay:nextPay,poolLeft:poolLeft,sweepLeft:sweepLeft,lockedDailyWant:lockedDaily,spendFloor:spendFloor,saveMin:saveMin,shareSave:shareSave,poolToday:poolToday,planExtra:planExtra,leftover:leftover,sendPlanned:sendPlanned,potAlloc:potAlloc,tomorrowFor:tomorrowFor,roomForFloor:roomForFloor,dayReport:dayReport,fixFor:fixFor,review:review,floor:floor,priOf:priOf,envelopes:envelopes,envM:envM,dayBudget:dayBudget,saveMonthly:saveMonthly,sipStart:sipStart,sipMonths:sipMonths,sipInvested:sipInvested,bulkCats:bulkCats,bulkToday:bulkShareOn(today),commitStatus:commitStatus,capList:capList,wallet:wallet,plansMonthly:plansMonthly,potMonthly:potMonthly,spendableM:spendableM,cal30:cal30,sipDay:sipDay,sipMonthly:sipMonthly,lockedM:lockedM,lockedDaily:lockedDaily,minPot:minPot,minPotSet:minPotSet,potFactor:potFactor,overRatio:overRatio,plansCalc:plansCalc,planDaily:planDaily,extraPush:extraPush,potNeed:potNeed,potLeftToday:potLeftToday,planLeftToday:planLeftToday,potRowsToday:potRowsToday,todayKey:todayKey,limitBase:limitBase,planReserve:planReserve,goalsCalc:goalsCalc,dailyGoal:dailyGoal,goalToday:goalToday,dLeftM:dLeftM,emerg:emerg,salary:salary,commits:commits,subs:subs,subTot:subTot,committed:committed,budget:budget,base:base,weekly:weekly,credit:credit,debit:debit,cycleDay:cycleDay,dueDay:dueDay,goalPct:goalPct,sinking:sinking,efund:efund,mustHaves:mustHaves,
     now:now,today:today,dayNo:dayNo,dim:dim,mStart:mStart,tx:tx,hist:hist,limitToday:limitToday,spentToday:spentToday,potToday:potToday,potDone:potDone,pushToday:pushToday,pushY:pushY,pushRoom:pushRoom,yH:yH,yUsual:yUsual,weekendUsual:weekendUsual,
     spentM:spentM,potM:potM,potAll:potAll,potPushes:potPushes,surplus:surplus,week:week,wStart:wStart,wEnd:wEnd,wSpent:wSpent,wBudget:wBudget,wTx:wTx,wCats:wCats,wd:wd,daysLeftW:daysLeftW,
     streakIn:streakIn,streakPot:streakPot,noSpendDays:noSpendDays,score:score,sIn:sIn,sPot:sPot,sPlan:sPlan,wDen:wDen,tod:tod,payCard:payCard,unusual:unusual,dup:dup,next:next,accts:accts,

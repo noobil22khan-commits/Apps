@@ -16,7 +16,6 @@ var CFG_GROUPS=[
     {k:'saveMonthly',top:true,label:'Save each month',type:'money',min:0,max:1e7,hint:'Goes into the one pot; plans are paid from it first.'},
     {k:'spendFloor',top:true,label:'Never leave me less than (per day)',type:'money',min:0,max:1e5,hint:'Savings shrink before your day drops below this.'},
     {k:'saveMin',label:'Always save at least (per day)',type:'money',min:0,max:1e4},
-    {k:'potStart',label:'Already in the pot (before the app)',type:'money',min:0,max:1e9,hint:'Added to the pot balance. Nothing is logged in the sheet.'},
     {k:'emergencyCut',label:'Emergency mode cuts the budget by (%)',type:'pct',min:0,max:60},
     {k:'weeklyLimits',label:'Weekly limits',type:'list',ph:'Fuel:2000, Food:1000',hint:'Name:amount, comma separated. Monthly caps default to these \u00d7 weeks.'},
     {k:'bulkCategories',label:'Envelope categories',type:'text',ph:'Fuel',hint:'Bulk buys paid from a monthly envelope, not the daily limit.'}]],

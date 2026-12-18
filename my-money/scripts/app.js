@@ -65,7 +65,7 @@ function commitStr(list){return list.map(function(c){return cleanName(c.name)+':
 /* ---------- settings you can change in the app (You → Settings) ----------
  * Mirrors effectiveSettings_() in MyMoney_Code.gs: app.cfg wins over the defaults, so a change shows at once. */
 var CFG_KEYS=['salary','weeklyLimits','bulkCategories','creditCards','debitAccounts','upiApps','cycleDay','dueDay','sipStart','potCategory','saveMin',
-  'sinkingFunds','emergencyFund','mustHaves','emiMonthsLeft','sipStartValue','potStart','emergencyCut','alertEmail'];
+  'sinkingFunds','emergencyFund','mustHaves','emiMonthsLeft','sipStartValue','emergencyCut','alertEmail'];
 function filled(v){return v!=null&&String(v)!=='';}
 function applyCfg(app,s){var def={},has=!!s.defaultsJSON,cfg=app.cfg||{};try{def=JSON.parse(s.defaultsJSON||'{}');}catch(e){has=false;}
   CFG_KEYS.forEach(function(k){if(k==='salary'||k==='weeklyLimits')return;if(filled(cfg[k]))s[k]=String(cfg[k]);else if(has&&filled(def[k]))s[k]=String(def[k]);else if(has)delete s[k];});   /* no default either → the core's built-in value */
@@ -120,15 +120,13 @@ function planIndex(p){var plans=APP.raw.app.plans||[];for(var k=0;k<plans.length
 /* a plan name as written into a sheet note (₹ · : , ; separate the parts of a note) */
 function noteName(n){return String(n||'').replace(/[\u20b9\u00b7:,;]/g,' ').replace(/\s+/g,' ').trim();}
 /* moving pot money into a plan logs a "Pot to plan" row: nothing leaves the bank, part of the one pot is labelled for the plan */
+/* moving pot money into a plan that saves separately: the money leaves the pot for that plan */
 function potMoveRow(name,amt){return {amount:amt,payee:'Plan: '+noteName(name),bank:'',category:'Pot to plan',note:'Plan: '+noteName(name)+' \u00b7 from pot'};}
-/* today's send is ONE row into the pot; the plans' share is written in the note: "Pot ₹10 · Plan: Pondi trip ₹170" */
-function sendRow(M){var parts=[];if(M.potLeftToday>0)parts.push('Pot '+inr(M.potLeftToday));
-  M.plansCalc.forEach(function(p){if(p.toSave>0)parts.push('Plan: '+noteName(p.name)+' '+inr(p.toSave));});
-  return {amount:M.pushToday,payee:'Daily Save Pot',bank:M.debit[0]||'',category:APP.raw.settings.potCategory||'Daily Save',note:parts.join(' \u00b7 ')||'Pushed from app'};}
-/* how the free pot would be split to finish plans: Crucial, then Normal, nearest date first (On hold last) */
-function potFillPlan(M){var free=Math.floor(potFree(M)),R={Crucial:0,Normal:1,'On hold':2},out=[];
-  M.plansCalc.filter(function(p){return !p.paused&&p.left>0&&planIndex(p)>=0;}).sort(function(a,b){return R[a.priority]-R[b.priority]||((a.due||8e15)-(b.due||8e15));})
-    .forEach(function(p){if(free<=0)return;var g=Math.min(free,Math.ceil(p.left));if(g>0){out.push({name:p.name,amt:g,done:g>=p.left});free-=g;}});return out;}
+/* today's pot send: ONE row, ONE amount, no split by plan */
+function sendRow(M){var amt=M.potLeftToday;return {amount:amt,payee:'Daily Save Pot',bank:M.debit[0]||'',category:APP.raw.settings.potCategory||'Daily Save',note:'Pushed from app'};}
+/* plans set to "save separately" get their own row each */
+function sepRows(M){return M.plansCalc.filter(function(p){return p.separate&&p.toSave>0;}).map(function(p){return {amount:p.toSave,payee:'Plan: '+noteName(p.name),bank:M.debit[0]||'',category:'Plan save',note:'Plan: '+noteName(p.name)};});}
+function potFillPlan(){return [];}
 /* the part of the one pot that no plan is using (worked out in the core: balance − set aside for plans) */
 function potFree(M){return M.potFree||0;}
 
