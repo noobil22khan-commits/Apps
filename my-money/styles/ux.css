@@ -221,3 +221,29 @@ label.cfg .cfgl { display: flex; align-items: center; gap: 6px; font-size: 13px;
 label.cfg .inp { width: 100%; }
 label.cfg small { display: block; margin-top: 4px; line-height: 1.4; }
 .cfgdot { width: 7px; height: 7px; border-radius: 50%; background: #5AA2EE; display: inline-block; }
+
+/* ===== v20 · one number, three strips, details on demand ===== */
+.hero3 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; }
+.hero3r .hero2n { font-size: 44px; }
+.strip { border-top: 1px solid var(--line); }
+.strip:first-child { border-top: 0; }
+.strip > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 14px; gap: 8px; align-items: center; padding: 12px 0; font-size: 14px; }
+.strip > summary::-webkit-details-marker, .more > summary::-webkit-details-marker { display: none; }
+.strip > summary::after { content: '\203A'; color: var(--mu); transition: transform .2s var(--ease); text-align: right; }
+.strip[open] > summary::after { transform: rotate(90deg); }
+.strip .sic { font-size: 16px; text-align: center; }
+.strip .stt { color: var(--mu); }
+.strip > summary b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62vw; }
+.strip .sbody { padding: 0 0 12px; }
+.more { margin-top: 8px; }
+.more > summary { list-style: none; cursor: pointer; font-size: 12.5px; color: var(--b); padding: 4px 0; }
+.more > summary::after { content: ' \25BE'; }
+.more[open] > summary::after { content: ' \25B4'; }
+.more[open] > summary { margin-bottom: 4px; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.choice .mini { margin: 0; }
+.mini.ghosty { background: rgba(230, 234, 242, .08); color: var(--fg); }
+.flip { border: 0; background: rgba(230, 234, 242, .06); width: 26px; height: 26px; border-radius: 50%; font-size: 12px; margin-left: 6px; opacity: .55; }
+.flip.on { background: rgba(156, 149, 240, .25); opacity: 1; }
+.sheet-choices { display: grid; gap: 8px; margin-top: 6px; }
+.sheet-choices button { margin: 0; }

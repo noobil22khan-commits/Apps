@@ -2,17 +2,24 @@
 TABS={today:tToday,add:tAdd,month:tMonth,save:tSave,advisor:tAdvisor,you:tYou};
 function bind(M){unbindAll();
   V.querySelectorAll('[data-act]').forEach(function(b){on(b,'click',1,function(){var a=b.getAttribute('data-act'),app=APP.raw.app;
-    if(a==='pushed'){if(!(M.pushToday>0))return;var rows=(M.potLeftToday>0?[sendRow(M)]:[]).concat(sepRows(M));if(!rows.length)return;
+    if(a==='pushed'){if(!(M.pushToday>0))return;var rows=sendRows(M);if(!rows.length)return;
       if(rows.length===1){addPayment(rows[0],'\u2713 '+inr(M.pushToday)+' saved');}
       else{var refs=rows.map(localRow);changed();send('addRows',[rows]);
         UX.undoable('\u2713 '+inr(M.pushToday)+' saved',function(){var r=APP.raw;refs.forEach(function(ref){for(var k=r.rows.length-1;k>=0;k--){if(rowRef(r.rows[k])===ref){r.rows.splice(k,1);r.nums.splice(k,1);break;}}});changed('\u21b6 Undone');refs.forEach(function(ref){send('deleteEntry',[ref]);});});}}
     if(a==='goalsave'){var list=M.goalsCalc.filter(function(g){return g.toSaveToday>0;}).map(function(g){return {amount:g.toSaveToday,payee:'Goal: '+g.name,bank:(M.debit[0]||''),category:'Goal Save',note:g.name};});list.forEach(localRow);changed('\u2713 Saved for goals');send('addRows',[list]);}
     if(a==='save'){var amt=+String(document.getElementById('fa').value).replace(/[^0-9.]/g,'');if(!amt){toast('Enter an amount',1500);return;}var re=document.getElementById('fr').checked,wh=document.getElementById('fp').value.trim();
-      FORM.reimb=false;FORM.amt='';document.getElementById('fp').value='';document.getElementById('fr').checked=false;addPayment({amount:amt,payee:wh||FORM.cat,bank:FORM.bank,category:re?'Reimbursable':FORM.cat,note:wh,reimbursable:re},'\u2713 '+inr(amt)+' \u00b7 '+(re?'work expense':FORM.cat));}
+      var pay={amount:amt,payee:wh||FORM.cat,bank:FORM.bank,category:re?'Reimbursable':FORM.cat,note:wh,reimbursable:re},clear=function(){FORM.reimb=false;FORM.amt='';var e1=document.getElementById('fp'),e2=document.getElementById('fr'),e3=document.getElementById('fa');if(e1)e1.value='';if(e2)e2.checked=false;if(e3)e3.value='';};
+      var catEnv=(M.envelopes||[]).some(function(e){return e.key!=='big'&&e.key===String(FORM.cat).toLowerCase();});
+      if(!re&&!catEnv&&amt>=M.oneOffMin){var sp=M.oneOffSplit(amt);
+        UX.sheet({title:'One-off \u00b7 '+inr(amt),message:'Big surprise? It can be paid from your free pot'+(sp.ef?' ('+inr(sp.pot)+') and the emergency fund ('+inr(sp.ef)+', paid back over '+sp.days+' days at '+inr(sp.perDay)+'/day)':'')+' so today\u2019s number stays as it is.',
+          choices:[{label:sp.ef?'Pot, then emergency fund':'From the pot',value:'oo',primary:true},{label:'Count it as today\u2019s spending',value:'day'}]}).then(function(v){if(!v)return;clear();
+          if(v==='oo'){pay.note=(wh?wh+' \u00b7 ':'')+'One-off \u00b7 pot '+sp.pot+' \u00b7 ef '+sp.ef;addPayment(pay,'\u2713 '+inr(amt)+' one-off \u00b7 '+(sp.ef?'pot + emergency fund':'from the pot'));}
+          else addPayment(pay,'\u2713 '+inr(amt)+' \u00b7 '+FORM.cat);});return;}
+      clear();addPayment(pay,'\u2713 '+inr(amt)+' \u00b7 '+(re?'work expense':FORM.cat));}
     if(a==='emerg')setApp({emergency:!app.emergency},app.emergency?'Emergency mode off':'Emergency mode on');
-    if(a==='addplan'){var pa=+String(document.getElementById('pa').value).replace(/[^0-9.]/g,'');if(!pa)return;setApp({plans:app.plans.concat([{name:document.getElementById('pn').value||'Planned spend',amt:pa,date:document.getElementById('pd').value,priority:APP.pri||'Normal'}])},'\u2713 Added \u00b7 paid from your savings from today');}
+    if(a==='addplan'){var pa=+String(document.getElementById('pa').value).replace(/[^0-9.]/g,''),pdv=document.getElementById('pd').value,pr=APP.pri||'Crucial';if(!pa){toast('Enter an amount',1500);return;}if(pr==='Crucial'&&!pdv){toast('A crucial plan needs a date',1800);return;}
+      setApp({plans:app.plans.concat([{name:document.getElementById('pn').value||'Planned spend',amt:pa,date:pdv,priority:pr,created:todayISO()}])},pr==='Crucial'?'\u2713 Added \u00b7 a fixed amount each day from tomorrow\u2019s number':'\u2713 Added \u00b7 fills from what you don\u2019t spend');}
     if(a==='addgoal'){var ga=+String(document.getElementById('ga').value).replace(/[^0-9.]/g,'');if(!ga)return;setApp({goals:app.goals.concat([{name:document.getElementById('gn').value||'Goal',target:ga,date:document.getElementById('gd').value,base:0}])},'\u2713 Goal added');}
-    if(a==='savesave'){var sv=+document.getElementById('svR').value,fl=+document.getElementById('flR').value;setMoney({saveMonthly:sv,spendFloor:fl},'\u2713 Saving '+inr(sv)+'/month \u00b7 floor '+inr(fl)+'/day');}
     if(a==='salok'){var v=+String(document.getElementById('salIn').value).replace(/[^0-9.]/g,'');if(!v){toast('Enter your salary',1500);return;}var sk=b.getAttribute('data-mk')||mk(),s=Object.assign({},app.salaries||{});s[sk]=v;setMoney({salaries:s},'\u2713 Salary saved for '+mkLabel(sk));}
     if(a==='fundoff'||a==='fundpause'||a==='fundedit'){var fk=b.getAttribute('data-fk'),fc=Object.assign({},app.fundCfg||{}),cfg=Object.assign({},fc[fk]||{});
       if(a==='fundoff')cfg.off=!cfg.off;if(a==='fundpause')cfg.paused=!cfg.paused;
@@ -25,6 +32,8 @@ function bind(M){unbindAll();
       var item={id:'c'+Date.now(),name:nm,amt:am,day:dy,kind:APP.cKind||'fixed',start:st,end:n>0?mkAdd(st,n-1):''};APP.cEdit=null;setMoney({commitments:(app.commitments||[]).concat([item])},'\u2713 Added \u00b7 counts from '+mkLabel(st));}
     if(a==='wish'){var fa0=document.getElementById('fa'),fp0=document.getElementById('fp'),wa=+String(fa0&&fa0.value||'').replace(/[^0-9.]/g,'');if(!wa){toast('Type the amount first',1500);return;}var wn=(fp0&&fp0.value.trim())||FORM.cat||'Something';FORM.amt='';fa0.value='';if(fp0)fp0.value='';setApp({wish:(app.wish||[]).concat([{name:wn,amt:wa,added:Date.now()}])},'\u23f3 '+wn+' on the wishlist \u00b7 decide in 48 hours');}
     if(a==='ask'){askAdvisor(document.getElementById('advQ').value);}
+    if(a==='bigsave'){var bv=+document.getElementById('bgR').value;setMoney({bigEnv:bv},'\u2713 Big spends '+inr(bv)+'/month');}
+    if(a==='bigauto'){setMoney({bigEnv:''},'\u2713 Using the ideal size');}
     if(a==='capedit'){APP.capEdit=!APP.capEdit;draw(true);}
     if(a==='capsave'){var cc=Object.assign({},app.catCaps||{});V.querySelectorAll('[data-capin]').forEach(function(x){var v=+String(x.value).replace(/[^0-9.]/g,'');cc[x.getAttribute('data-capin')]=v;});
       var nn=(document.getElementById('capN').value||'').trim(),na=+String(document.getElementById('capA').value).replace(/[^0-9.]/g,'');if(nn&&na)cc[nn]=na;APP.capEdit=false;setMoney({catCaps:cc},'\u2713 Caps saved');}
@@ -55,7 +64,7 @@ function bind(M){unbindAll();
       var patch=Object.assign({cfg:nc},top);APP.cfgEdit=false;setMoney(patch,'\u2713 Settings saved \u00b7 no redeploy needed');}
     if(a==='cfgedit'){APP.cfgEdit=!APP.cfgEdit;draw(true);}
     if(a==='cfgreset'){var old=Object.assign({},app.cfg||{});UX.sheet({title:'Reset settings to defaults?',message:'Every field here goes back to the value in the script. Your plans, auto-debits, salary history and entries are not touched.',ok:'Reset',danger:true})
-      .then(function(y){if(!y)return;var oldTop={saveMonthly:app.saveMonthly,spendFloor:app.spendFloor,bankBuffer:app.bankBuffer};APP.cfgEdit=false;setMoney({cfg:{},saveMonthly:'',spendFloor:'',bankBuffer:''});
+      .then(function(y){if(!y)return;var oldTop={bankBuffer:app.bankBuffer,bigEnv:app.bigEnv};APP.cfgEdit=false;setMoney({cfg:{},bankBuffer:'',bigEnv:''});
         UX.undoable('Settings reset to defaults',function(){setMoney(Object.assign({cfg:old},oldTop),'\u2713 Restored');});});}
 
     if(a==='clearchat'){ADV.chat=[];draw(true);}
@@ -68,10 +77,11 @@ function bind(M){unbindAll();
   V.querySelectorAll('[data-fc]').forEach(function(b){on(b,'click',6,function(){FORM.cat=b.getAttribute('data-fc');V.querySelectorAll('[data-fc]').forEach(function(x){x.classList.toggle('on',x===b);});addHint();});});
   /* Add tab: live hint against today's limit + quick amounts + Enter to save */
   var fa=document.getElementById('fa');
-  function addHint(){var pv=document.getElementById('faPrev'),x0=+String(fa.value).replace(/[^0-9.]/g,'');if(pv)pv.innerHTML=addPreview(M,x0);var x=+String(fa.value).replace(/[^0-9.]/g,''),h=document.getElementById('faHint'),sv=document.getElementById('faSave'),left=M.limitToday-M.spentToday,env=(M.envelopes||[]).filter(function(e){return e.name===FORM.cat;})[0];
+  function addHint(){var pv=document.getElementById('faPrev'),x0=+String(fa.value).replace(/[^0-9.]/g,'');if(pv)pv.innerHTML=addPreview(M,x0);var x=+String(fa.value).replace(/[^0-9.]/g,''),h=document.getElementById('faHint'),sv=document.getElementById('faSave'),left=M.limitToday-M.spentToday,env=envFor(M,FORM.cat,x);
     sv.disabled=!x;sv.textContent=x?'Save '+inr(x):'Save';
     if(!x){h.className='addhint';h.textContent=inr(Math.max(0,left))+' left today';return;}
-    if(env){h.className='addhint '+(x<=env.left?'ok':'warn');h.textContent=x<=env.left?'From the '+env.name+' envelope \u00b7 today\u2019s limit untouched':inr(x-Math.max(0,env.left))+' more than the envelope has \u2014 that part hits today';return;}
+    if(env&&env.key!=='big'||env&&x<M.oneOffMin){h.className='addhint '+(x<=env.left?'ok':'warn');h.textContent=x<=env.left?'From '+env.name+' \u00b7 today\u2019s number untouched':inr(x-Math.max(0,env.left))+' more than '+env.name+' has \u2014 that part hits today';return;}
+    if(x>=M.oneOffMin&&!document.getElementById('fr').checked){h.className='addhint warn';h.textContent='One-off \u2014 you\u2019ll choose where it comes from';return;}
     h.className='addhint '+(x<=left?'ok':'bad');h.textContent=x<=left?inr(left-x)+' left today after this':inr(x-Math.max(0,left))+' over today\u2019s limit';}
   if(fa){fa.value=FORM.amt||'';on(fa,'input',7,function(){FORM.amt=fa.value;addHint();});on(fa,'keydown',8,function(e){if(e.key==='Enter'&&+fa.value){e.preventDefault();document.getElementById('faSave').click();}});addHint();
     V.querySelectorAll('[data-qa]').forEach(function(b){on(b,'click',9,function(){fa.value=String((+String(fa.value).replace(/[^0-9.]/g,'')||0)+(+b.getAttribute('data-qa')));FORM.amt=fa.value;addHint();});});}
@@ -88,16 +98,7 @@ function bind(M){unbindAll();
     UX.sheet({title:'Edit plan',message:pl.name+' \u00b7 a later date means a smaller daily amount',fields:[{label:'Amount (\u20b9)',type:'money',value:pl.amt},{label:'Buy by (leave blank for end of month)',type:'date',value:pl.date||''}],validate:function(v){return UX.money(v[0])?'':'Enter an amount';}})
       .then(function(v){if(!v)return;p[i]=Object.assign({},pl,{amt:UX.money(v[0]),date:v[1]});setApp({plans:p},'\u2713 Plan updated');});});});
   V.querySelectorAll('[data-delplan]').forEach(function(b){on(b,'click',19,function(){var old=APP.raw.app.plans.slice(),p=old.slice(),gone=p.splice(+b.getAttribute('data-delplan'),1)[0];setApp({plans:p});UX.undoable('Removed '+(gone&&gone.name||'plan'),function(){setApp({plans:old},'\u2713 Restored');});});});
-  /* each plan chooses: use the pot (default, no split) or save separately (own transfer, own balance) */
-  V.querySelectorAll('[data-plansrc]').forEach(function(b){on(b,'click',45,function(){var i=+b.getAttribute('data-plansrc'),sep=b.getAttribute('data-v')==='sep',p=APP.raw.app.plans.slice(),pl=p[i];if(!pl||!!pl.separate===sep)return;
-    p[i]=Object.assign({},pl,{separate:sep});setApp({plans:p},sep?'\u2713 '+pl.name+' now saves separately from the pot':'\u2713 '+pl.name+' now uses the pot');});});
-  /* only for a separately-saved plan: move some pot money into it */
-  V.querySelectorAll('[data-potmove]').forEach(function(b){on(b,'click',46,function(){var pl=APP.raw.app.plans[+b.getAttribute('data-potmove')];if(!pl)return;
-    var p=M.plansCalc.filter(function(x){return x.name===pl.name&&!x.fund;})[0];if(!p||p.left<=0){toast('This plan is already fully saved',1500);return;}
-    UX.sheet({title:'Pot \u2192 '+pl.name,message:'Your pot has '+inr(Math.max(0,M.potBal))+'. '+inr(p.left)+' still to save for this plan.',fields:[{label:'Amount (\u20b9)',type:'money',value:Math.min(Math.floor(Math.max(0,M.potBal)),Math.ceil(p.left))||''}],ok:'Move it',
-      validate:function(v){var a=UX.money(v[0]);return !a?'Enter an amount':a>Math.ceil(p.left)?'Only '+inr(p.left)+' is still needed':'';}})
-      .then(function(v){if(!v)return;var amt=UX.money(v[0]);addPayment(potMoveRow(pl.name,amt),'\u2713 '+inr(amt)+' pot \u2192 '+pl.name);});});});
-  V.querySelectorAll('[data-bought]').forEach(function(b){on(b,'click',20,function(){var p=APP.raw.app.plans.slice(),i=+b.getAttribute('data-bought'),pl=p[i];var bn=pl.separate?'Paid from plan savings':'Paid from pot',br={amount:pl.amt,payee:pl.name,bank:'',category:'Planned',note:bn};p[i]=Object.assign({},pl,{bought:true});localRow(br);setApp({plans:p},'\u2713 Bought \u00b7 '+bn.toLowerCase());send('addRow',[br]);});});
+  V.querySelectorAll('[data-bought]').forEach(function(b){on(b,'click',20,function(){var p=APP.raw.app.plans.slice(),i=+b.getAttribute('data-bought'),pl=p[i];var bn='Paid from pot',br={amount:pl.amt,payee:pl.name,bank:'',category:'Planned',note:bn};p[i]=Object.assign({},pl,{bought:true});localRow(br);setApp({plans:p},'\u2713 Bought \u00b7 '+bn.toLowerCase());send('addRow',[br]);});});
   V.querySelectorAll('[data-goalx]').forEach(function(b){on(b,'click',21,function(){var g=M.goalsCalc[+b.getAttribute('data-goalx')];addPayment({amount:500,payee:'Goal: '+g.name,bank:(M.debit[0]||''),category:'Goal Save',note:g.name},'\u2713 \u20b9500 to '+g.name);});});
   V.querySelectorAll('[data-goaldel]').forEach(function(b){on(b,'click',22,function(){var g=APP.raw.app.goals.slice();g.splice(+b.getAttribute('data-goaldel'),1);setApp({goals:g},'Goal removed');});});
   V.querySelectorAll('[data-saldel]').forEach(function(b){on(b,'click',23,function(){var s=Object.assign({},APP.raw.app.salaries||{});delete s[b.getAttribute('data-saldel')];setMoney({salaries:s},'Removed');});});
@@ -113,18 +114,39 @@ function bind(M){unbindAll();
   V.querySelectorAll('[data-cdel]').forEach(function(b){on(b,'click',28,function(){var i=+b.getAttribute('data-cdel'),old=APP.raw.app.commitments.slice(),it=old[i];
     UX.sheet({title:'Delete '+(it&&it.name||'this')+'?',message:'Past months will stop counting it too. Use \u201cStop\u201d instead if it has just finished.',ok:'Delete',danger:true}).then(function(yes){if(!yes)return;var list=old.slice();list.splice(i,1);APP.cEdit=null;setMoney({commitments:list});UX.undoable('Deleted '+(it&&it.name||''),function(){setMoney({commitments:old},'\u2713 Restored');});});});});
   V.querySelectorAll('[data-lback]').forEach(function(b){on(b,'click',29,function(){var l=(APP.raw.app.lent||[]).slice(),i=+b.getAttribute('data-lback');l[i]=Object.assign({},l[i],{back:true});setApp({lent:l},'\u2713 Marked returned');});});
+  /* mark a credit-card bill paid: logs a "Card bill" row from the main bank, so the card's due clears and the bank estimate drops */
+  V.querySelectorAll('[data-cardpaid]').forEach(function(b){on(b,'click',47,function(){var nm=b.getAttribute('data-cardpaid'),due=+b.getAttribute('data-due')||0,bank=(M.debit&&M.debit[0])||'';
+    UX.sheet({title:'Paid '+nm+' card bill',message:'Logged as paid from '+(bank||'your main bank')+'. It clears the bill and comes off your bank balance. Not counted as spending.',fields:[{label:'Amount paid (\u20b9)',type:'money',value:due}],ok:'Mark paid',
+      validate:function(v){return UX.money(v[0])?'':'Enter an amount';}})
+      .then(function(v){if(!v)return;var amt=UX.money(v[0]);addPayment({amount:amt,payee:nm+' card bill',bank:bank,category:'Card bill',note:nm+' credit card bill paid'},'\u2713 '+nm+' bill '+inr(amt)+' paid');});});});
   V.querySelectorAll('[data-climit]').forEach(function(x){on(x,'change',30,function(){var cl=Object.assign({},APP.raw.app.cardLimits||{});cl[x.getAttribute('data-climit')]=+String(x.value).replace(/[^0-9.]/g,'')||0;setMoney({cardLimits:cl},'\u2713 Limit saved');});});
   V.querySelectorAll('[data-wik]').forEach(function(b){on(b,'click',31,function(){APP.wi={kind:b.getAttribute('data-wik'),amt:''};draw(true);});});
-  var svR=document.getElementById('svR');if(svR)on(svR,'input',32,function(){svUpd();});
+  var bgR=document.getElementById('bgR');if(bgR)on(bgR,'input',32,function(){var v=+bgR.value;document.getElementById('bgV').textContent=inr(v);document.getElementById('bgO').innerHTML=bigOut(M,v);});
   var wiA=document.getElementById('wiA');if(wiA){on(wiA,'input',33,function(){APP.wi=Object.assign({kind:'emi'},APP.wi||{},{amt:wiA.value});whatIfOut(M);});whatIfOut(M);}
   /* views inside a tab (Month: Budget/Spending/Ahead · You: Setup/Worth) */
   V.querySelectorAll('[data-sub]').forEach(function(b){on(b,'click',40,function(){var t=b.getAttribute('data-sub'),v=b.getAttribute('data-v');if(APP.sub[t]===v)return;APP.sub[t]=v;draw(false);});});
   /* plan priority: Crucial / Normal / On hold, changed in place */
   V.querySelectorAll('[data-planpri]').forEach(function(b){on(b,'click',41,function(){var p=APP.raw.app.plans.slice(),i=+b.getAttribute('data-planpri'),v=b.getAttribute('data-v');if(!p[i]||p[i].priority===v)return;p[i]=Object.assign({},p[i],{priority:v});
-    setApp({plans:p},v==='Crucial'?'\u2713 Crucial \u00b7 paid first from savings':v==='On hold'?'\u23f8 On hold \u00b7 only from money you don\u2019t spend':'\u2713 Normal \u00b7 from what\u2019s left of savings');});});
-  /* savings sliders: live preview of today */
-  var flR=document.getElementById('flR');function svUpd(){var v=+svR.value,fl=+flR.value;document.getElementById('svV').textContent=inr(v);document.getElementById('flV').textContent=inr(fl);document.getElementById('svO').innerHTML=saveOutTxt(M,v,fl,saveCalc(M,v,fl));}
-  if(flR&&svR){on(flR,'input',42,svUpd);}
+    if(v==='Crucial'&&!p[i].date){toast('Set a date first (More \u2192 Edit)',2000);return;}setApp({plans:p},v==='Crucial'?'\u2713 Crucial \u00b7 a fixed amount each day':'\u2713 Normal \u00b7 fills from what you don\u2019t spend');});});
+  /* realism check: lower the amount · push the date · borrow from the emergency fund · keep it */
+  V.querySelectorAll('[data-real]').forEach(function(b){on(b,'click',48,function(){var i=+b.getAttribute('data-real'),v=b.getAttribute('data-v'),p=APP.raw.app.plans.slice(),pl=p[i];if(!pl)return;
+    var pc=M.plansCalc.filter(function(x){return x.name===pl.name&&!x.fund;})[0];if(!pc)return;
+    var answered=function(){var r=Object.assign({},APP.raw.app.realism||{});r[pl.name]={at:todayISO(),daily:pc.daily};return r;};
+    if(v==='keep'){setApp({realism:answered()},'\u2713 Keeping '+pl.name+' as it is');return;}
+    if(v==='lower')return UX.sheet({title:'Lower '+pl.name,message:inr(pc.saved)+' saved so far. A smaller amount means a smaller daily amount.',fields:[{label:'New amount (\u20b9)',type:'money',value:pl.amt}],validate:function(x){var a=UX.money(x[0]);return !a?'Enter an amount':a>=pl.amt?'Enter less than '+inr(pl.amt):'';}})
+      .then(function(x){if(!x)return;p[i]=Object.assign({},pl,{amt:UX.money(x[0])});setApp({plans:p,realism:answered()},'\u2713 '+pl.name+' lowered');});
+    if(v==='push')return UX.sheet({title:'Push '+pl.name,message:'A later date spreads what\u2019s left over more days.',fields:[{label:'New date',type:'date',value:pl.date||''}],validate:function(x){return x[0]&&x[0]>(pl.date||'')?'':'Pick a later date';}})
+      .then(function(x){if(!x)return;p[i]=Object.assign({},pl,{date:x[0]});setApp({plans:p,realism:answered()},'\u2713 '+pl.name+' moved to '+x[0]);});
+    if(v==='borrow'){var due=pc.due,from=new Date(due.getFullYear(),due.getMonth(),due.getDate()+1),fromS=from.getFullYear()+'-'+('0'+(from.getMonth()+1)).slice(-2)+'-'+('0'+from.getDate()).slice(-2);
+      return UX.sheet({title:'Borrow for '+pl.name,message:'Only if you tried and couldn\u2019t make it. It must be paid back: from '+dl(from)+', evenly over '+M.refillDays+' days, before anything else.',fields:[{label:'Borrow (\u20b9)',type:'money',value:Math.ceil(pc.left)}],ok:'Borrow',
+        validate:function(x){var a=UX.money(x[0]);return !a?'Enter an amount':a>Math.ceil(pc.left)?'Only '+inr(pc.left)+' is still needed':a>M.efund?'The fund has '+inr(M.efund):'';}})
+        .then(function(x){if(!x)return;var amt=UX.money(x[0]),old=(APP.raw.app.borrows||[]).slice(),nb=old.concat([{id:'b'+Date.now(),plan:pl.name,amt:amt,at:todayISO(),from:fromS,days:M.refillDays}]);
+          setApp({borrows:nb,realism:answered()});UX.undoable('Borrowed '+inr(amt)+' \u00b7 paid back from '+dl(from),function(){setApp({borrows:old},'\u21b6 Undone');});});}});});
+  /* Added today: move an entry into or out of the Big spends envelope */
+  V.querySelectorAll('[data-flip]').forEach(function(b){on(b,'click',49,function(){var k=b.getAttribute('data-flip'),t=M.tx.filter(function(x){return x.key===k;})[0];if(!t)return;
+    var fl=Object.assign({},APP.raw.app.flips||{}),toEnv=t.env!=='big';if(toEnv===t.bigCand)delete fl[k];else fl[k]=toEnv?'e':'d';
+    var bg=(M.envelopes||[]).filter(function(e){return e.key==='big';})[0];
+    setMoney({flips:fl},toEnv?(bg&&bg.left>=t.amt?'\ud83d\udce6 Moved to Big spends \u00b7 today\u2019s number is back':'\ud83d\udce6 Moved, but Big spends is used up \u2014 it still counts today'):'\u21a9 Counted in today\u2019s spending');});});
   /* spare money: when you might need it, and moving a suggested amount */
   V.querySelectorAll('[data-hz]').forEach(function(b){on(b,'click',43,function(){var v=b.getAttribute('data-hz');if(APP.raw.app.horizon===v)return;setMoney({horizon:v},'\u2713 Options for '+b.textContent.toLowerCase());});});
   V.querySelectorAll('[data-alloc]').forEach(function(b){on(b,'click',44,function(){var x=(M.spare.alloc||[])[+b.getAttribute('data-alloc')];if(!x)return;

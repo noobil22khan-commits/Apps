@@ -10,15 +10,19 @@ function tYou(M){var v=subOf('you','setup'),h='<div class="m3z">You<small>Setup,
 var CFG_GROUPS=[
   ['\ud83d\udcb5 Income & safety net',[
     {k:'salary',label:'Default salary',type:'money',min:0,max:1e8,hint:'Used for any month without its own entry in Setup \u2192 Salary by month.'},
-    {k:'emergencyFund',label:'Emergency fund now',type:'money',min:0,max:1e9,hint:'What you already hold outside the pot.'},
     {k:'mustHaves',label:'Must-haves per month',type:'money',min:0,max:1e8,hint:'Rent, food, bills \u2014 sets the emergency-fund target (6\u00d7).'}]],
-  ['\ud83c\udfaf Saving & daily money',[
-    {k:'saveMonthly',top:true,label:'Save each month',type:'money',min:0,max:1e7,hint:'Goes into the one pot; plans are paid from it first.'},
-    {k:'spendFloor',top:true,label:'Never leave me less than (per day)',type:'money',min:0,max:1e5,hint:'Savings shrink before your day drops below this.'},
-    {k:'saveMin',label:'Always save at least (per day)',type:'money',min:0,max:1e4},
-    {k:'emergencyCut',label:'Emergency mode cuts the budget by (%)',type:'pct',min:0,max:60},
-    {k:'weeklyLimits',label:'Weekly limits',type:'list',ph:'Fuel:2000, Food:1000',hint:'Name:amount, comma separated. Monthly caps default to these \u00d7 weeks.'},
-    {k:'bulkCategories',label:'Envelope categories',type:'text',ph:'Fuel',hint:'Bulk buys paid from a monthly envelope, not the daily limit.'}]],
+  ['\ud83c\udfaf Daily money rules',[
+    {k:'payCut',label:'Overspend up to this comes off tomorrow in full',type:'money',min:0,max:1e6,hint:'More than this is spread evenly over the days below.'},
+    {k:'payDays',label:'Spread a bigger overspend over (days)',type:'num',min:1,max:14},
+    {k:'bigMin',label:'Big spend: a single spend of at least',type:'money',min:1,max:1e6,hint:'Paid from the Big spends envelope, not today\u2019s number.'},
+    {k:'oneOffPct',label:'One-off: a single spend of at least (% of salary)',type:'pct',min:1,max:50,hint:'Asks where it comes from: the free pot, then the emergency fund.'},
+    {k:'weeklyLimits',label:'Weekly limits',type:'list',ph:'Fuel:2000, Food:1000',hint:'Name:amount. The Fuel envelope and monthly caps start from these.'},
+    {k:'bulkCategories',label:'Category envelopes',type:'text',ph:'Fuel',hint:'Every spend in these comes from a monthly envelope.'},
+    {k:'emergencyCut',label:'Emergency mode cuts the budget by (%)',type:'pct',min:0,max:60}]],
+  ['\ud83d\udee1 Emergency fund',[
+    {k:'emergencyFund',label:'Emergency fund now',type:'money',min:0,max:1e9,hint:'What you hold today, outside the pot.'},
+    {k:'efTarget',label:'Target',type:'money',min:0,max:1e9},
+    {k:'refillDays',label:'Pay back a borrow over (days)',type:'num',min:1,max:90,hint:'Mandatory. Taken first, before anything else.'}]],
   ['\ud83c\udfe6 Banks & cards',[
     {k:'debitAccounts',label:'Bank accounts',type:'text',ph:'HDFC, Indian Bank'},
     {k:'creditCards',label:'Credit cards',type:'text',ph:'Axis, SBI'},
@@ -54,7 +58,7 @@ function tSettings(M){var def=cfgDefaults(),hasDef=!!APP.raw.settings.defaultsJS
     body+'<button class="big" data-act="cfgsave">Save settings</button>'+(filled(JSON.stringify(app.cfg||{}).replace(/^\{\}$/,''))?'<button class="ghost" data-act="cfgreset">Reset all to defaults</button>':''),'margin-bottom:12px');}
 
 function tEmergency(M){var app=APP.raw.app;
-  return card('<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>\ud83d\udea8 Emergency mode</b><div class="m3l">Cuts the budget '+M.emergCut+'%, weekly limits 20%, and halves savings for a tough month. Change the % in Settings.</div></div><button class="tgl'+(app.emergency?' on':'')+'" data-act="emerg">'+(app.emergency?'ON':'OFF')+'</button></div>',app.emergency?'border-color:rgba(226,162,59,.6);margin-bottom:12px':'margin-bottom:12px');}
+  return card('<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>\ud83d\udea8 Emergency mode</b><div class="m3l">Cuts the budget '+M.emergCut+'% and weekly limits 20% for a tough month. Change the % in Settings.</div></div><button class="tgl'+(app.emergency?' on':'')+'" data-act="emerg">'+(app.emergency?'ON':'OFF')+'</button></div>',app.emergency?'border-color:rgba(226,162,59,.6);margin-bottom:12px':'margin-bottom:12px');}
 
 /* ---------- salary history ---------- */
 function tSalary(M){var app=APP.raw.app,s=app.salaries||{},keys=Object.keys(s).sort().reverse().slice(0,6),cur=mk();
@@ -125,6 +129,7 @@ function tWallet(M){var W=M.wallet;
 function tCards(M){var cl=APP.raw.app.cardLimits||{},cs=M.accts.filter(function(a){return a.credit;});if(!cs.length)return '';var dd=Math.round((M.dueDate-M.today)/DAY);
   return card(hd('\ud83d\udcb3 Card guard','bill due '+dl(M.dueDate))+cs.map(function(a){var u=a.util,col=u==null?'#5AA2EE':u>0.3?'#F0605E':u>0.2?'#E2A23B':'#34C08F';
     return '<div style="padding:8px 0;border-top:1px solid rgba(230,234,242,.07)"><div class="m3kv" style="border:0;padding:0"><span style="color:#E6EAF2">'+zaEsc(a.name)+'</span><b>'+(a.due>0?'<span style="color:#F0605E">'+inr(a.due)+' due in '+dd+'d</span>':'\u2713 nothing due')+'</b></div>'+
+      (a.due>0?'<div class="inrow" style="margin-top:6px"><button class="mini" data-cardpaid="'+zaEsc(a.name)+'" data-due="'+Math.ceil(a.due)+'">\u2713 I\u2019ve paid this bill</button></div>':(a.paid>0?'<div class="m3l">Paid '+inr(a.paid)+' this cycle \u00b7 taken off your bank balance</div>':''))+
       '<div class="m3l">Running (next bill): '+inr(a.running)+(u!=null?' \u00b7 '+Math.round(u*100)+'% of limit':'')+'</div>'+
       (u!=null?'<div class="pbar" style="height:6px"><i style="width:'+Math.min(100,u*100).toFixed(0)+'%;background:'+col+'"></i></div>':'')+
       '<div class="inrow" style="margin-top:6px"><span class="m3l">Limit</span><input data-climit="'+zaEsc(a.name)+'" inputmode="numeric" class="inp" style="flex:0 0 120px;padding:6px 8px" value="'+(cl[a.name]||'')+'" placeholder="\u20b9"/></div></div>';}).join('')+

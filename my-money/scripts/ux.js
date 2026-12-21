@@ -78,7 +78,12 @@
         l.appendChild(inp); form.appendChild(l);
       });
       var row = doc.createElement('div'); row.className = 'sheet-actions';
-      row.innerHTML = '<button type="button" class="ghost" data-x>' + (opts.cancel || 'Cancel') + '</button>' +
+      if (opts.choices) {   // a short list of options; resolves with the chosen value
+        row.className = 'sheet-choices';
+        opts.choices.forEach(function (c) { var b = doc.createElement('button'); b.type = 'button'; b.className = c.primary ? 'big' : 'ghost'; b.textContent = c.label;
+          b.onclick = function () { Haptics.play('success'); close(c.value); }; row.appendChild(b); });
+        var x = doc.createElement('button'); x.type = 'button'; x.className = 'ghost'; x.setAttribute('data-x', ''); x.textContent = opts.cancel || 'Cancel'; row.appendChild(x);
+      } else row.innerHTML = '<button type="button" class="ghost" data-x>' + (opts.cancel || 'Cancel') + '</button>' +
         '<button type="submit" class="big' + (opts.danger ? ' danger' : '') + '">' + (opts.ok || 'Save') + '</button>';
       form.appendChild(row);
       doc.body.appendChild(wrap);

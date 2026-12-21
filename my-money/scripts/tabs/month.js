@@ -1,7 +1,7 @@
 /* My Money · Month tab, split into three short views: Budget · Spending · Ahead */
 function tMonth(M){var v=subOf('month','budget'),h='<div class="m3z">'+MN[M.today.getMonth()]+' '+M.today.getFullYear()+'<small>Day '+M.dayNo+' of '+M.dim+'</small></div>'+
   subSeg('month',[['budget','Budget'],['spend','Spending'],['ahead','Ahead']],v);
-  if(v==='budget')h+=tSavingsSimple(M)+tPace(M)+tCaps(M)+tEnvelopes(M,false)+tMoneyFlow(M);
+  if(v==='budget')h+=tSavingsSimple(M)+tEnvelopes(M)+tPace(M)+tCaps(M)+tMoneyFlow(M);
   else if(v==='spend')h+=tWeekBars(M)+tSource(M)+tWhenSpend(M)+tStreaks(M)+tSaveRate(M)+tReport(M);
   else h+=tCalendar(M)+tWhatIf(M);
   return h;}
@@ -11,16 +11,15 @@ var BUCK={home:'#5AA2EE',loan:'#9C95F0',sip:'#1D9E75',sub:'#888780',pot:'#34C08F
 function salarySplit(M){var parts=[];M.commits.forEach(function(c){parts.push({n:c.name,v:c.amt,c:c.isSip?BUCK.sip:c.isLoan?BUCK.loan:BUCK.home,k:'fixed'});});
   if(M.subTot)parts.push({n:'Subscriptions',v:M.subTot,c:BUCK.sub,k:'fixed'});
   (M.envelopes||[]).forEach(function(e){parts.push({n:e.name+' envelope',v:e.monthly,c:catCol(e.name),k:'env'});});
-  parts.push({n:'Savings (plans + pot)',v:M.potMonthly,c:BUCK.pot,k:'save'});if(M.plansMonthly)parts.push({n:'Crucial plans from spending',v:M.plansMonthly,c:BUCK.plan,k:'save'});
-  parts.push({n:'Yours to spend',v:M.spendableM,c:BUCK.spend,k:'spend'});return parts;}
-function tSavingsSimple(M){var parts=salarySplit(M),tot=parts.reduce(function(a,p){return a+p.v;},0)||1,saved=parts.filter(function(p){return p.k==='save';}).reduce(function(a,p){return a+p.v;},0);
+  if(M.plansMonthly)parts.push({n:'Crucial plans',v:M.plansMonthly,c:BUCK.plan,k:'save'});
+  parts.push({n:'Daily money (unspent → pot)',v:M.spendableM,c:BUCK.spend,k:'spend'});return parts;}
+function tSavingsSimple(M){var parts=salarySplit(M),tot=parts.reduce(function(a,p){return a+p.v;},0)||1;
   return card(hd('\ud83e\udde9 Where your salary goes',inr(M.salary))+
     '<div class="pillbar">'+parts.map(function(p){return '<span title="'+zaEsc(p.n)+'" style="width:'+(p.v/tot*100).toFixed(1)+'%;background:'+p.c+'"></span>';}).join('')+'</div>'+
     '<div class="lg">'+parts.map(function(p){return '<i style="background:'+p.c+'"></i><span>'+zaEsc(p.n)+'</span><b>'+inr(p.v)+'</b>';}).join('')+'</div>'+
-    '<div class="savebox"><b style="color:#34C08F">At today\u2019s pace you save '+inr(saved)+'/month ('+Math.round(saved/Math.max(1,M.salary)*100)+'%)</b>'+
-    '<div class="m3l" style="margin-top:6px;line-height:1.6">Savings pay your plans first, the pot gets the rest \u2014 see the Save tab.'+
-    (M.sipMonthly?'<br><b style="color:#E6EAF2">SIP</b> '+inr(M.sipMonthly)+' is an auto-debit on the '+M.sipDay+'th, like rent \u2014 not counted as savings. Running since '+mkLabel(M.sipStart)+' \u00b7 ~'+inr(M.sipInvested)+' paid in.':'')+
-    '</div></div>','margin-bottom:12px');}
+    '<details class="more"><summary>What this means</summary><div class="m3l" style="line-height:1.6">Auto-debits and envelopes come off first. The rest is your daily money — whatever you don’t spend goes to the pot the next day. So far this month: <b style="color:#34C08F">'+inr(M.potM)+' saved</b>.'+
+    (M.sipMonthly?'<br>SIP '+inr(M.sipMonthly)+' is an auto-debit on the '+M.sipDay+'th, like rent — not counted as savings. Running since '+mkLabel(M.sipStart)+' · ~'+inr(M.sipInvested)+' paid in.':'')+
+    '</div></details>','margin-bottom:12px');}
 
 /* ---------- month pace: spent so far vs plan, with the projection ---------- */
 function tPace(M){var G=C.G,R=C.R,planBy=M.budget*M.dayNo/M.dim,ahead=M.spentM-planBy,avgD=M.dayNo?M.spentM/M.dayNo:0,fc=M.spentM+avgD*(M.dim-M.dayNo);
@@ -43,14 +42,13 @@ function tMoneyFlow(M){var row=function(l,v,sub,col){return '<div class="m3kv"><
     row('\ud83c\udfe0 Auto-debits',neg(M.committed),M.commits.length+' active this month')+
     row('\ud83d\udd01 Subscriptions',neg(M.subTot),M.subs.length+' active')+
     (M.emerg?row('\ud83d\udea8 Emergency cut',neg(emergCut)):'')+
-    (M.envM?row('\u2709\ufe0f Envelopes',neg(M.envM),'bulk buys like fuel'):'')+
+    (M.envM?row('\u2709\ufe0f Envelopes',neg(M.envM),M.envelopes.map(function(e){return e.name;}).join(', ')):'')+
     row('= Daily money',inr(M.dayBudget),inr(M.base)+'/day over '+M.dim+' days','#34C08F')+
     '<div class="m3l" style="margin:8px 0 2px">Today:</div>'+
-    row('Today\u2019s share',inr(M.limitBase),'smaller of '+inr(M.base)+' or money left \u00f7 '+M.dLeftM+' days')+
-    row('\u2212 Savings',neg(M.poolToday),'pays plans first, then the pot')+
-    (M.planExtra?row('\u2212 Crucial plans',neg(M.planExtra),'what savings couldn\u2019t cover'):'')+
+    row('Today\u2019s share',inr(M.limitBase))+
+    (M.planToday?row('\u2212 Crucial plans',neg(M.planToday)):'')+(M.refillToday?row('\u2212 Emergency fund refill',neg(M.refillToday)):'')+(M.payToday>0.5?row('\u2212 Paying back overspend',neg(M.payToday)):'')+
     row('= Spend today',inr(M.limitToday),'','#34C08F');
-  return card(hd('\ud83e\udded How the money flows')+h,'margin-bottom:12px');}
+  return card('<details class="more" id="flowHow"><summary class="m3h" style="margin:0">\ud83e\udded How the money flows</summary>'+h+'</details>','margin-bottom:12px');}
 
 /* ---------- this week, day by day ---------- */
 function tWeekBars(M){var G=C.G,R=C.R,mx=Math.max.apply(null,M.week.map(function(x){return Math.max(x.sp||0,x.lim);}).concat([1])),bars='<svg width="100%" viewBox="0 0 330 110"><line x1="0" y1="'+(92-M.base/mx*80).toFixed(1)+'" x2="330" y2="'+(92-M.base/mx*80).toFixed(1)+'" stroke="#E6EAF2" stroke-dasharray="4 4" stroke-width=".8"/>';
@@ -85,10 +83,10 @@ function tStreaks(M){var first=(M.mStart.getDay()+6)%7,cal='<div class="calgrid"
   return card(hd('\ud83d\udd25 Streaks')+'<div class="stats3">'+[['In limit',M.streakIn+' d'],['Saved',M.streakPot+' d'],['No-spend',M.noSpendDays+' d']].map(function(s){return '<div><div class="m3l">'+s[0]+'</div><b>'+s[1]+'</b></div>';}).join('')+'</div>'+cal+'<div class="m3l" style="margin-top:8px"><span style="color:#1D9E75">\u25a0</span> in limit \u00b7 <span style="color:#0F6E56">\u25a0</span> no-spend \u00b7 <span style="color:#F0605E">\u25a0</span> over \u00b7 \ud83d\udcb0 saved</div>','margin-bottom:12px');}
 
 /* ---------- savings rate per month ---------- */
-function tSaveRate(M){var tgt=M.saveMonthly,ms=M.months.filter(function(m){return m.hasData||m===M.cur;}),smx=Math.max.apply(null,ms.map(function(m){return m.saved;}).concat([tgt*1.2,1])),goalY=100-tgt/smx*84;
+function tSaveRate(M){var tgt=Math.round(M.salary*0.2),ms=M.months.filter(function(m){return m.hasData||m===M.cur;}),smx=Math.max.apply(null,ms.map(function(m){return m.saved;}).concat([tgt*1.2,1])),goalY=100-tgt/smx*84;
   var sv='<svg width="100%" viewBox="0 0 320 124"><line x1="0" x2="320" y1="'+goalY.toFixed(1)+'" y2="'+goalY.toFixed(1)+'" stroke="#E2A23B" stroke-dasharray="4 4" stroke-width=".9"/>';
   ms.forEach(function(m,i){var bw=Math.min(36,280/ms.length-8),x=10+i*(300/ms.length),hp=m.pot/smx*84;sv+='<rect x="'+x.toFixed(1)+'" y="'+(100-hp).toFixed(1)+'" width="'+bw+'" height="'+hp.toFixed(1)+'" rx="4" fill="#5DCAA5"/><text x="'+(x+bw/2).toFixed(1)+'" y="'+(95-hp).toFixed(1)+'" font-size="9" text-anchor="middle" fill="rgba(230,234,242,.7)">'+Math.round(m.saved/Math.max(1,M.salary)*100)+'%</text><text x="'+(x+bw/2).toFixed(1)+'" y="116" font-size="10" text-anchor="middle" fill="rgba(230,234,242,.6)">'+MN[m.d.getMonth()]+'</text>';});sv+='</svg>';
-  return card(hd('\ud83d\udcc8 Saved per month','target '+inr(tgt))+sv+'<div class="m3l"><span style="color:#5DCAA5">\u25a0</span> pot + plans (SIP not counted) \u00b7 <span style="color:#E2A23B">- -</span> monthly target</div>','margin-bottom:12px');}
+  return card(hd('\ud83d\udcc8 Saved per month','line = 20% of salary')+sv+'<div class="m3l"><span style="color:#5DCAA5">\u25a0</span> sent to the pot (SIP not counted) \u00b7 <span style="color:#E2A23B">- -</span> 20% of salary, for reference</div>','margin-bottom:12px');}
 
 /* ---------- last full month ---------- */
 function tReport(M){if(!M.last)return '';var L=M.last,lc=Object.keys(L.cats).sort(function(a,b){return L.cats[b]-L.cats[a];}).slice(0,3),prev=M.past.length>1?M.past[M.past.length-2]:null;
@@ -106,7 +104,7 @@ function tWhatIf(M){var w=APP.wi||{amt:'',kind:'emi'};
     '<input id="wiA" inputmode="numeric" class="inp" style="width:100%" placeholder="'+(w.kind==='emi'?'\u20b9 per month':w.kind==='raise'?'new monthly salary':'\u20b9 total')+'" value="'+zaEsc(w.amt)+'"/><div id="wiO" style="margin-top:10px"></div>','margin-bottom:12px');}
 function whatIfOut(M){var w=APP.wi||{},x=+String(w.amt||'').replace(/[^0-9.]/g,''),o=document.getElementById('wiO');if(!o)return;if(!x){o.innerHTML='<div class="m3l">See how a decision changes your daily money before you commit.</div>';return;}
   var nowD=M.spendableM/M.dim,r;
-  if(w.kind==='emi'){var nd=(M.spendableM-x)/M.dim;r=['Daily spending goes from <b>'+inr(nowD)+'</b> to <b style="color:'+(nd<M.spendFloor?'#F0605E':nd<nowD*0.8?'#E2A23B':'#34C08F')+'">'+inr(nd)+'</b>.'+(nd<M.spendFloor?' That\u2019s under your '+inr(M.spendFloor)+' floor.':''),(x/M.salary*100).toFixed(0)+'% of salary. Auto-debits would be '+Math.round((M.committed+x)/M.salary*100)+'% of salary (keep under 50%).'];}
+  if(w.kind==='emi'){var nd=(M.spendableM-x)/M.dim;r=['Daily spending goes from <b>'+inr(nowD)+'</b> to <b style="color:'+(nd<nowD*0.5?'#F0605E':nd<nowD*0.8?'#E2A23B':'#34C08F')+'">'+inr(nd)+'</b>.',(x/M.salary*100).toFixed(0)+'% of salary. Auto-debits would be '+Math.round((M.committed+x)/M.salary*100)+'% of salary (keep under 50%).'];}
   else if(w.kind==='raise'){var diff=x-M.salary,keep=Math.round(diff*0.5);r=['Keep today\u2019s lifestyle and save half the raise: <b style="color:#34C08F">+'+inr(keep).slice(1)+'/month saved</b>, +'+inr(keep*12).slice(1)+' a year.','Daily spending would rise by only '+inr(Math.max(0,diff-keep)/M.dim)+'.'];}
-  else{var days=x/Math.max(1,nowD),months=x/Math.max(1,M.potMonthly);r=['That\u2019s <b>'+days.toFixed(1)+' days</b> of spending money, or <b>'+months.toFixed(1)+' months</b> of savings.','As a Normal plan over 3 months it takes '+inr(x/90)+'/day from savings instead of your spending.'];}
+  else{var days=x/Math.max(1,nowD),pm=Math.max(1,M.potM/Math.max(1,M.dayNo)*M.dim);r=['That\u2019s <b>'+days.toFixed(1)+' days</b> of daily money, or about <b>'+(x/pm).toFixed(1)+' months</b> of what you save now.','As a Crucial plan over 30 days it takes '+inr(Math.ceil(x/30))+'/day off your daily number.'];}
   o.innerHTML='<div style="font-size:14px">'+r[0]+'</div><div class="m3l" style="margin-top:4px">'+r[1]+'</div>';}
