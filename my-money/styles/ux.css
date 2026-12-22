@@ -247,3 +247,27 @@ label.cfg small { display: block; margin-top: 4px; line-height: 1.4; }
 .flip.on { background: rgba(156, 149, 240, .25); opacity: 1; }
 .sheet-choices { display: grid; gap: 8px; margin-top: 6px; }
 .sheet-choices button { margin: 0; }
+
+/* ---------- v21 · "How every number is worked out" ---------- */
+.howw { margin-top: 6px; }
+.how2 { border-top: 1px solid var(--line); }
+.how2 > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; font-size: 13.5px; }
+.how2 > summary::-webkit-details-marker { display: none; }
+.how2 > summary span::before { content: '\203A'; display: inline-block; width: 14px; color: var(--mu); transition: transform .2s var(--ease); }
+.how2[open] > summary span::before { transform: rotate(90deg); }
+.how2 .h2b { padding: 0 0 10px; }
+.how2 .m3tb tr.now td { color: #5AA2EE; font-weight: 600; }
+.how2 .m3tb td .m3l { font-size: 10.5px; font-weight: 400; }
+/* ---------- v21 · Claims ---------- */
+.claim { border-top: 1px solid var(--line); }
+.claim > summary { list-style: none; cursor: pointer; }
+.claim > summary::-webkit-details-marker { display: none; }
+.clh { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 11px 0; font-size: 13.5px; }
+.clh > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clb { padding: 0 0 10px; }
+.bill { padding: 8px 0; border-top: 1px dashed var(--line); }
+.bill .pacts { flex-wrap: wrap; }
+/* ---------- v21 · advisor rules ---------- */
+.rule { padding: 8px 0; border-top: 1px solid var(--line); }
+.rule:first-of-type { border-top: 0; }
+.insight .pacts .mini { margin-left: 0; }

@@ -141,7 +141,7 @@
   doc.addEventListener('change', function (e) { if (e.target.id !== 'mm-haptic' && /checkbox|radio|select/.test(e.target.type)) Haptics.play('light'); }, { passive: true });
 
   /* ---------- Animated numbers around draw() ---------- */
-  var lastTab = window.APP && APP.tab, TAB_ORDER = ['today', 'add', 'month', 'save', 'advisor', 'you'];
+  var lastTab = window.APP && APP.tab, TAB_ORDER = ['today', 'add', 'month', 'save', 'claims', 'you'];
   function countUp(el) {
     var txt = el.textContent, m = txt.match(/^(\D*)([\d,]+)(.*)$/);
     if (!m || reduceMotion) return;

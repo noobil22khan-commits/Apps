@@ -49,8 +49,12 @@ function localRow(o){var r=APP.raw,row=r.columns.map(function(){return '';}),now
   r.rows.push(row);r.nums.push(-1);return ref;}
 /* app entries carry a ref (APP-…) in UPI Ref and Raw SMS, so one exact row can be removed */
 function rowRef(row){var r=APP.raw;for(var i=0;i<row.length;i++){if(/UPI Ref|Raw SMS|Note/.test(r.drop[i]||'')){var m=String(row[i]||'').match(/APP-[\w.\-]+/);if(m)return m[0];}}return '';}
-function removeEntry(ref,msg){var r=APP.raw;for(var k=r.rows.length-1;k>=0;k--){if(rowRef(r.rows[k])===ref){r.rows.splice(k,1);r.nums.splice(k,1);break;}}changed(msg||'\u21b6 Removed');send('deleteEntry',[ref]);}
-function addPayment(o,msg){var ref=localRow(o);if(o.reimbursable){APP.raw.app.reimb.push({id:Date.now(),amt:+o.amount,what:o.payee||o.note||'Work expense',date:new Date().toISOString().slice(0,10),received:false});}
+function removeEntry(ref,msg){var r=APP.raw;for(var k=r.rows.length-1;k>=0;k--){if(rowRef(r.rows[k])===ref){r.rows.splice(k,1);r.nums.splice(k,1);break;}}
+  (r.app.claims||[]).forEach(function(c){c.bills=(c.bills||[]).filter(function(b){return b.ref!==ref;});});applyMoney();
+  changed(msg||'\u21b6 Removed');send('deleteEntry',[ref]);}
+/* the Unsorted claim, created if it's missing (every work bill lands here first) */
+function unsortedClaim(){var cl=APP.raw.app.claims=APP.raw.app.claims||[],u=cl.filter(function(c){return c.id==='unsorted';})[0];if(!u){u={id:'unsorted',name:'Unsorted',status:'tofile',bills:[]};cl.unshift(u);}u.bills=u.bills||[];return u;}
+function addPayment(o,msg){var ref=localRow(o);if(o.reimbursable){unsortedClaim().bills.push({ref:ref,amt:+o.amount,what:o.payee||o.note||'Work expense',date:todayISO()});applyMoney();}
   changed();send('addRow',[o]);
   if(window.UX)UX.undoable(msg||('\u2713 Saved '+inr(+o.amount)),function(){removeEntry(ref,'\u21b6 Undone');});else toast(msg||'\u2713 Saved',1400);}
 function setApp(patch,msg){for(var k in patch)APP.raw.app[k]=patch[k];if(patch.plans)APP.raw.settings.plansJSON=JSON.stringify(patch.plans);if(patch.goals)APP.raw.settings.goalsJSON=JSON.stringify(patch.goals);if(patch.emergency!==undefined){APP.raw.settings.emergencyMode=patch.emergency?'on':'off';applyMoney();}changed(msg);send('saveAppData',[patch]);}
@@ -64,7 +68,7 @@ function cleanName(t){return String(t||'').replace(/[,;:]/g,' ').trim();}
 function commitStr(list){return list.map(function(c){return cleanName(c.name)+':'+(+c.amt||0)+':'+(parseInt(c.day,10)||1);}).join(', ');}
 /* ---------- settings you can change in the app (You → Settings) ----------
  * Mirrors effectiveSettings_() in MyMoney_Code.gs: app.cfg wins over the defaults, so a change shows at once. */
-var CFG_KEYS=['salary','weeklyLimits','bulkCategories','bigMin','payCut','payDays','oneOffPct','refillDays','efTarget','creditCards','debitAccounts','upiApps','cycleDay','dueDay','sipStart','potCategory',
+var CFG_KEYS=['salary','weeklyLimits','bulkCategories','bigMin','bigPct','payCut','payDays','oneOffPct','refillDays','refillPct','backupFloor','efTarget','creditCards','debitAccounts','upiApps','cycleDay','dueDay','sipStart','potCategory',
   'sinkingFunds','emergencyFund','mustHaves','emiMonthsLeft','sipStartValue','emergencyCut','alertEmail'];
 function filled(v){return v!=null&&String(v)!=='';}
 function applyCfg(app,s){var def={},has=!!s.defaultsJSON,cfg=app.cfg||{};try{def=JSON.parse(s.defaultsJSON||'{}');}catch(e){has=false;}
@@ -72,7 +76,6 @@ function applyCfg(app,s){var def={},has=!!s.defaultsJSON,cfg=app.cfg||{};try{def
   var bs=filled(cfg.salary)?String(cfg.salary):has&&filled(def.salary)?String(def.salary):s.baseSalary;if(bs)s.baseSalary=bs;
   var wb=filled(cfg.weeklyLimits)?String(cfg.weeklyLimits):has&&filled(def.weeklyLimits)?String(def.weeklyLimits):null;
   if(wb!=null){var caps=app.caps||{};s.weeklyBase=wb;s.weeklyLimits=wb.split(',').map(function(x){var p=x.split(':'),n=p[0].trim(),v=+(caps[n]||p[1]);if(app.emergency)v=Math.round(v*0.8/50)*50;return n+':'+v;}).join(', ');}
-  ['bankBuffer'].forEach(function(k){if(filled(app[k]))s[k]=String(app[k]);else if(has&&filled(def[k]))s[k]=String(def[k]);});
   s.emergencyMode=app.emergency?'on':'off';CATS=null;}
 function applyMoney(){var app=APP.raw.app,s=APP.raw.settings,k=mk();if(!s.baseSalary)s.baseSalary=s.salary;applyCfg(app,s);if(!app.commitments)return;
   var act=app.commitments.filter(function(c){return activeIn(c,k);});
@@ -81,7 +84,8 @@ function applyMoney(){var app=APP.raw.app,s=APP.raw.settings,k=mk();if(!s.baseSa
   s.commitmentsJSON=JSON.stringify(act);s.payeeRulesJSON=JSON.stringify(app.rules||{});
   s.borrowsJSON=JSON.stringify(app.borrows||[]);s.flipJSON=JSON.stringify(app.flips||{});s.realismJSON=JSON.stringify(app.realism||{});if(app.bigEnv!=null&&app.bigEnv!=='')s.bigEnv=String(app.bigEnv);else delete s.bigEnv;
   s.catCapsJSON=JSON.stringify(app.catCaps||{});s.walletJSON=JSON.stringify(app.wallet||{});s.cardLimitsJSON=JSON.stringify(app.cardLimits||{});s.fundCfgJSON=JSON.stringify(app.fundCfg||{});
-  s.balanceJSON=JSON.stringify(app.balance||{});if(app.bankBuffer!=null&&app.bankBuffer!=='')s.bankBuffer=String(app.bankBuffer);if(app.horizon)s.horizon=String(app.horizon);}
+  s.balanceJSON=JSON.stringify(app.balance||{});if(app.horizon)s.horizon=String(app.horizon);
+  s.claimsJSON=JSON.stringify(app.claims||[]);s.investmentsJSON=JSON.stringify(app.investments||[]);}
 /* salary for a month is credited on the last working day (Mon-Fri) of the month before */
 function lastWorkingDay(y,m){var d=new Date(y,m+1,0);while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()-1);return d;}
 function monthsLeft(c){if(!c.end)return 0;var cur=mk();return Math.max(0,(+c.end.slice(0,4)-+cur.slice(0,4))*12+(+c.end.slice(5)-+cur.slice(5))+1);}
@@ -94,7 +98,7 @@ function chip(label,attrs,on){return '<button '+attrs+' class="ch'+(on?' on':'')
  * draw(true)  = same tab, new numbers: morph the existing screen in place. No flash, no scroll jump,
  *               the keyboard stays open. `bg` = background refresh, so anything half-typed is kept;
  *               otherwise (after a tap) fields follow the new screen, so a saved form clears. */
-function draw(keep,bg){if(!APP.raw)return;if(APP.dirty||!APP.M){APP.M=mmModel(APP.raw.rows,meta());APP.M._ins=null;APP.dirty=false;}
+function draw(keep,bg){if(!APP.raw)return;if(APP.dirty||!APP.M){APP.M=mmModel(APP.raw.rows,meta());APP.M._ins=null;APP.M._fol=null;APP.dirty=false;}
   var M=APP.M,f=TABS[APP.tab]||tToday,cur=V.firstElementChild;
   var html='<div class="mm3'+(keep?'':' enter')+'" data-tab="'+APP.tab+'">'+f(M)+'</div>';
   if(keep&&cur&&cur.getAttribute('data-tab')===APP.tab&&window.morph)morph(cur,html,{reset:!bg});
@@ -106,7 +110,7 @@ function draw(keep,bg){if(!APP.raw)return;if(APP.dirty||!APP.M){APP.M=mmModel(AP
 var BOUND=[];
 function unbindAll(){for(var i=0;i<BOUND.length;i++)BOUND[i][0].removeEventListener(BOUND[i][1],BOUND[i][2]);BOUND=[];}
 function on(el,type,id,fn){el.addEventListener(type,fn);BOUND.push([el,type,fn]);}
-function insightsOf(M){return M._ins||(M._ins=mmInsights(M));}
+function insightsOf(M){return M._ins||(M._ins=mmInsights(M).filter(function(i){return !(APP.raw.app.follow||[]).some(function(f){return f.id===i.id&&f.status!=='off';});}));}
 var CATS=null;function cats(M){if(CATS)return CATS;var c=M.weekly.map(function(w){return w.name;});['Groceries','Travel','Health','Bills','Shopping','Other'].forEach(function(x){if(c.indexOf(x)<0)c.push(x);});return CATS=c;}
 
 
@@ -120,11 +124,13 @@ function subSeg(tab,items,v){return '<div class="seg full subseg">'+items.map(fu
 function planIndex(p){var plans=APP.raw.app.plans||[];for(var k=0;k<plans.length;k++)if(!plans[k].bought&&plans[k].name===p.name&&!p.fund)return k;return -1;}
 /* a plan name as written into a sheet note (₹ · : , ; separate the parts of a note) */
 function noteName(n){return String(n||'').replace(/[\u20b9\u00b7:,;]/g,' ').replace(/\s+/g,' ').trim();}
-/* today's send: ONE pot row (unspent yesterday + crucial plans) and, while the emergency fund is owed, one refill row */
+/* today's send: ONE pot row (unspent yesterday + crucial plans). A backup refill is never sent: it is held back
+ * from today's number, so the money simply stays in the bank. */
 function sendRows(M){var bk=M.debit[0]||'',out=[];
   if(M.potLeftToday>0)out.push({amount:M.potLeftToday,payee:'Daily Save Pot',bank:bk,category:APP.raw.settings.potCategory||'Daily Save',note:'Pushed from app'});
-  if(M.refillLeft>0)out.push({amount:M.refillLeft,payee:'Emergency fund',bank:bk,category:'EF refill',note:'Paying back the emergency fund'});
   return out;}
+/* rules you chose to follow from the advisor, checked against your spending */
+function followOf(M){return M._fol||(M._fol=mmFollow(M,APP.raw.app.follow||[]));}
 function todayISO(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 /* the part of the one pot that no plan is using (worked out in the core: balance − set aside for plans) */
 function potFree(M){return M.potFree||0;}

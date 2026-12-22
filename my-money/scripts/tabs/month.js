@@ -1,9 +1,10 @@
-/* My Money · Month tab, split into three short views: Budget · Spending · Ahead */
+/* My Money · Month tab, four short views: Budget · Spending · Ahead · Advisor (the only tab with views inside) */
 function tMonth(M){var v=subOf('month','budget'),h='<div class="m3z">'+MN[M.today.getMonth()]+' '+M.today.getFullYear()+'<small>Day '+M.dayNo+' of '+M.dim+'</small></div>'+
-  subSeg('month',[['budget','Budget'],['spend','Spending'],['ahead','Ahead']],v);
+  subSeg('month',[['budget','Budget'],['spend','Spending'],['ahead','Ahead'],['advisor','Advisor']],v);
   if(v==='budget')h+=tSavingsSimple(M)+tEnvelopes(M)+tPace(M)+tCaps(M)+tMoneyFlow(M);
   else if(v==='spend')h+=tWeekBars(M)+tSource(M)+tWhenSpend(M)+tStreaks(M)+tSaveRate(M)+tReport(M);
-  else h+=tCalendar(M)+tWhatIf(M);
+  else if(v==='ahead')h+=tCalendar(M)+tWhatIf(M);
+  else h+=tAdvisor(M);
   return h;}
 
 /* ---------- where every rupee of salary goes ---------- */
@@ -46,7 +47,7 @@ function tMoneyFlow(M){var row=function(l,v,sub,col){return '<div class="m3kv"><
     row('= Daily money',inr(M.dayBudget),inr(M.base)+'/day over '+M.dim+' days','#34C08F')+
     '<div class="m3l" style="margin:8px 0 2px">Today:</div>'+
     row('Today\u2019s share',inr(M.limitBase))+
-    (M.planToday?row('\u2212 Crucial plans',neg(M.planToday)):'')+(M.refillToday?row('\u2212 Emergency fund refill',neg(M.refillToday)):'')+(M.payToday>0.5?row('\u2212 Paying back overspend',neg(M.payToday)):'')+
+    (M.planToday?row('\u2212 Crucial plans',neg(M.planToday)):'')+(M.refillToday?row('\u2212 Backup refill',neg(M.refillToday)):'')+(M.payToday>0.5?row('\u2212 Paying back overspend',neg(M.payToday)):'')+
     row('= Spend today',inr(M.limitToday),'','#34C08F');
   return card('<details class="more" id="flowHow"><summary class="m3h" style="margin:0">\ud83e\udded How the money flows</summary>'+h+'</details>','margin-bottom:12px');}
 

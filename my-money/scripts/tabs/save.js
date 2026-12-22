@@ -1,7 +1,7 @@
-/* My Money · Save tab (v20): the pot, plans (Crucial / Normal), emergency fund, bank & spare money, wishlist.
+/* My Money · Save tab (v21): the pot, plans (Crucial / Normal), the ₹20k bank backup, bank & spare money, wishlist.
  * No targets or sliders: what you don't spend is saved; crucial plans take a fixed daily amount. */
-function tSave(M){return '<div class="m3z">Save<small>One pot \u00b7 plans \u00b7 safety net</small></div>'+
-  tPot(M)+tPlans(M)+tEmergencyFund(M)+tBankSpare(M)+tWishlist(M)+tSaveHow(M);}
+function tSave(M){return '<div class="m3z">Save<small>One pot \u00b7 plans \u00b7 backup</small></div>'+
+  tPot(M)+tPlans(M)+tBackup(M)+tBankSpare(M)+tWishlist(M)+tSaveHow(M);}
 
 /* ---------- the one pot ---------- */
 function tPot(M){var bal=Math.max(0,M.potBal),cru=M.plansCalc.filter(function(p){return p.priority==='Crucial'&&p.covered>0;});
@@ -26,10 +26,10 @@ function tPlans(M){var pc=M.plansCalc,pri=APP.pri||'Crucial';
       '<div class="pacts"><div class="seg pri">'+PRIS.map(function(x){return '<button type="button" data-planpri="'+i+'" data-v="'+x+'" class="'+(p.priority===x?'on':'')+'">'+x+'</button>';}).join('')+'</div></div>'+
       '<details class="more" id="pm'+i+'"><summary>More</summary><div class="pacts">'+chip(p.paused?'\u25b6 Resume':'\u23f8 Pause','data-planpause="'+i+'"',p.paused)+
         '<button class="mini" data-planedit="'+i+'">Edit</button><button class="mini" data-bought="'+i+'">Bought \u2713</button>'+
-        (p.priority==='Crucial'&&p.left>0.5&&p.days<=3&&!p.overdue?'<button class="mini" data-real="'+i+'" data-v="borrow">Borrow from EF</button>':'')+
+        (p.priority==='Crucial'&&p.left>0.5&&!p.overdue?'<button class="mini" data-real="'+i+'" data-v="borrow">Borrow from backup</button>':'')+
         '<button type="button" class="xbtn" data-delplan="'+i+'" aria-label="Remove plan">\u2715</button></div></details>';
     return '<div class="plan"><div class="planh"><b>'+zaEsc(p.name)+'</b><b>'+inr(p.saved)+' <span class="m3l">/ '+inr(p.amt)+'</span></b></div><div class="pbar"><i style="width:'+(pr*100).toFixed(0)+'%;background:'+st.col+'"></i></div>'+
-      '<div class="pstat" style="color:'+st.col+'">'+st.txt+'</div>'+(p.borrowed?'<div class="m3l">'+inr(p.borrowed)+' borrowed from the emergency fund</div>':'')+(p.due?'<div class="m3l">By '+dl(p.due)+' \u00b7 '+p.days+' day'+(p.days>1?'s':'')+' left</div>':'')+acts+'</div>';}).join('');
+      '<div class="pstat" style="color:'+st.col+'">'+st.txt+'</div>'+(p.borrowed?'<div class="m3l">'+inr(p.borrowed)+' borrowed from the backup</div>':'')+(p.due?'<div class="m3l">By '+dl(p.due)+' \u00b7 '+p.days+' day'+(p.days>1?'s':'')+' left</div>':'')+acts+'</div>';}).join('');
   if(!pc.length)h+='<div class="m3l" style="padding:8px 0">Nothing planned yet.</div>';
   h+='<details class="more" id="newPlan"'+(pc.length?'':' open')+'><summary>+ New plan</summary><div class="inrow" style="margin-top:8px"><input id="pn" placeholder="What?" class="inp"/><input id="pa" inputmode="numeric" placeholder="\u20b9" class="inp" style="flex:0 0 96px"/></div>'+
     '<div class="inrow" style="margin-top:8px"><input id="pd" type="date" class="inp" aria-label="Buy by"/></div>'+
@@ -37,12 +37,16 @@ function tPlans(M){var pc=M.plansCalc,pri=APP.pri||'Crucial';
     '<button class="ghost" data-act="addplan">Add plan</button></details>';
   return card(h,'margin-bottom:12px');}
 
-/* ---------- emergency fund: balance, target, anything owed back ---------- */
-function tEmergencyFund(M){var p=Math.min(1,M.efund/Math.max(1,M.efTarget)),owed=M.efOwed;
-  return card(hd('\ud83d\udee1 Emergency fund','<b style="font-size:16px;color:#E6EAF2">'+inr(M.efund)+'</b>')+
-    '<div class="pbar"><i style="width:'+(p*100).toFixed(0)+'%;background:'+(owed?'#E2A23B':'#378ADD')+'"></i></div>'+
-    '<div class="m3l">Target '+inr(M.efTarget)+(p>=1?' \u00b7 full \u2713':' \u00b7 '+inr(M.efTarget-M.efund)+' to go')+'</div>'+
-    (owed?'<div class="fixbox warn" style="margin-top:10px"><b>'+inr(owed)+' borrowed \u2014 paying it back</b>'+(M.refillToday?inr(M.refillToday)+' today, part of today\u2019s send. It comes first, before anything else.':'Starts the day after the plan date.')+'</div>':''),'margin-bottom:12px');}
+/* ---------- the ₹20k backup in HDFC + your emergency money (the FD, never touched) ---------- */
+function tBackup(M){var B=M.bank,fl=M.backupFloor,owed=M.efOwed,have=B.set?Math.max(0,Math.min(fl,B.now)):null,p=have==null?0:have/Math.max(1,fl);
+  var bl=M.borrows.filter(function(b){var k=Math.round((M.today-b.from)/DAY);return k<b.days;}).map(function(b){var per=Math.ceil(b.amt/b.days),k=Math.max(0,Math.round((M.today-b.from)/DAY));
+    return kv(zaEsc(b.why)+' <span class="m3l">'+inr(b.amt)+' \u00b7 '+b.days+' day'+(b.days>1?'s':'')+' at '+inr(per)+'</span>',k>=0&&M.today>=b.from?'day '+Math.min(b.days,k+1)+'/'+b.days:'from '+dl(b.from));}).join('');
+  var efs=M.investments.filter(function(x){return x.ef;});
+  return card(hd('\ud83d\udee1 Backup in the bank','<b style="font-size:16px;color:#E6EAF2">'+inr(fl)+'</b>')+
+    (have!=null?'<div class="pbar"><i style="width:'+(p*100).toFixed(0)+'%;background:'+(p>=1?'#378ADD':'#E2A23B')+'"></i></div><div class="m3l">'+(p>=1?'Full \u2713 \u00b7 '+inr(B.usable)+' above it':inr(B.below)+' short of it'+(M.claimFiled?' \u00b7 filed claims ('+inr(M.claimFiled)+') will cover it':''))+'</div>':'<div class="m3l">Set your bank balance below to see it.</div>')+
+    (owed>0?'<div class="fixbox warn" style="margin-top:10px"><b>'+inr(owed)+' borrowed \u2014 refilling it</b>'+(M.refillToday?inr(M.refillToday)+' is held back from today\u2019s number (it stays in the bank).':'Starts tomorrow.')+' A claim you file stops the refill.</div>'+bl:'')+
+    '<div class="m3l" style="margin-top:8px">Never spent on daily life. Only a surprise the free pot can\u2019t cover, or a crucial plan you couldn\u2019t finish, may dip into it \u2014 and then it\u2019s refilled first.</div>'+
+    (efs.length?'<div class="addlab">Emergency money</div>'+efs.map(function(x){return kv(zaEsc(x.name)+' <span class="m3l">'+x.rate+'% \u00b7 '+(x.daysLeft!=null?x.daysLeft+' days left':'no date')+'</span>',inr(x.amt));}).join('')+'<div class="m3l">Kept separate \u2014 the app never uses it.</div>':''),'margin-bottom:12px');}
 
 /* ---------- bank balance → truly spare → where it can go ---------- */
 var HZ=[['1y','Within a year'],['1-5y','1\u20135 years'],['5y','5+ years']];
@@ -61,7 +65,7 @@ function tBankSpare(M){var B=M.bank,S=M.spare,h='';
     h+='<details class="more" id="bankHow"><summary>How it\u2019s worked out</summary>'+kv('You counted',inr(B.entered))+(B.salary?kv('+ Salary',inr(B.salary)):'')+(B.extra?kv('+ Bonus / extra',inr(B.extra)):'')+
       kv('\u2212 Spent',inr(B.spent))+kv('\u2212 Sent to the pot',inr(B.pot))+kv('\u2212 Auto-debits',inr(B.fixed+B.missed))+(B.other?kv('\u2212 ATM, card bills, moves',inr(B.other)):'')+
       '<div class="addlab">Still needed before payday ('+dl(M.nextPay)+')</div>'+kv('Auto-debits to go',inr(S.dueTot))+(S.cardOwed?kv('Card bills',inr(S.cardOwed)):'')+(S.envLeft?kv('Envelopes left',inr(S.envLeft)):'')+
-      kv('Daily money to month end',inr(S.spendLeft))+(S.nextMonth?kv('Next month\u2019s salary (already in)',inr(S.nextMonth)):'')+kv('Buffer',inr(S.buffer))+'</details>';}
+      kv('Daily money to month end',inr(S.spendLeft))+(S.nextMonth?kv('Next month\u2019s salary (already in)',inr(S.nextMonth)):'')+kv('Backup kept aside',inr(S.buffer))+(B.claims?kv('+ Claims received',inr(B.claims)):'')+'</details>';}
   h+='<div class="inrow" style="margin-top:10px"><input id="balA" inputmode="numeric" class="inp" placeholder="\u20b9 balance in your main bank"/><button class="mini" data-act="balset" style="padding:10px 14px">'+(B.set?'Update':'Set')+'</button></div>';
   if(!B.set)h+='<div class="m3l" style="margin-top:6px">Type what your bank app shows. The app keeps it updated from your SMS until you update it.</div>';
   return card(h,'margin-bottom:12px');}
@@ -77,6 +81,6 @@ function tSaveHow(M){var li=function(n,t){return '<div class="how"><i>'+n+'</i><
     li(1,'<b>Spend from today\u2019s number.</b> Whatever you don\u2019t spend goes to the pot the next day.')+
     li(2,'<b>Overspent?</b> Up to '+inr(M.payCut)+' comes off tomorrow in full. More than that comes back evenly over '+M.payDays+' days. It\u2019s never dropped.')+
     li(3,'<b>Crucial plans</b> take a fixed amount each day (still needed \u00f7 days left). Normal plans fill from what you don\u2019t spend.')+
-    li(4,'<b>Single spends of '+inr(M.bigMin)+'+</b> come from the Big spends envelope, so one order doesn\u2019t wipe out a day. Fuel has its own.')+
-    li(5,'<b>A surprise of '+inr(M.oneOffMin)+'+</b> is paid from the free pot, then the emergency fund. Anything borrowed is paid back over '+M.refillDays+' days, first.')+
+    li(4,'<b>Single spends of '+inr(M.bigMin)+'+</b> ('+M.bigPct+'% of a day, never under '+inr(M.bigFloor)+') come from the Big spends envelope, so one order doesn\u2019t wipe out a day. Fuel has its own.')+
+    li(5,'<b>A surprise of '+inr(M.oneOffMin)+'+</b> is paid from the free pot, then your '+inr(M.backupFloor)+' bank backup. A borrow is refilled first, in as few days as your day can carry ('+M.refillMax+' at most). Filing a work claim stops the refill.')+
     '<div style="margin-top:6px">Change these numbers in You \u2192 Settings.</div></div></details>','margin-bottom:12px');}
